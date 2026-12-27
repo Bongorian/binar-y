@@ -2,62 +2,64 @@
 
 <h1><img src="docs/images/boot-logo.png" width="320" alt="binar-y"></h1>
 
-**SHARP Brain のキーボードとタッチパネルで演奏する、8トラックのグルーブボックス。**
+**SHARP Brain で演奏・作曲する、8トラックのグルーブボックス。**
 
-[![Release](https://img.shields.io/github/v/release/Bongorian/binar-y?label=release&color=d64000)](https://github.com/Bongorian/binar-y/releases/latest) [![Platform](https://img.shields.io/badge/Brain-PW--SH4%20%2F%20PW--SH5-56504a)](docs/build.md#対象機種) [![License](https://img.shields.io/badge/Firmware-GPL--2.0--only-56504a)](NOTICE)
+Brain のキーボードとタッチペンで、リズムを打ち込み、シンセの音を作り、<br>
+内蔵マイクで録った音を曲に組み込めるベアメタルファームウェアです。
 
-**[⬇️ v2.0 のSDイメージをダウンロード](https://github.com/Bongorian/binar-y/releases/download/v2.0/binar-y-v2.0.zip)**
+[![最新リリース](https://img.shields.io/github/v/release/Bongorian/binar-y?label=release&color=d64000)](https://github.com/Bongorian/binar-y/releases/latest)
+[![ビルドとテスト](https://github.com/Bongorian/binar-y/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Bongorian/binar-y/actions/workflows/ci.yml)
+[![ファームウェアのライセンス GPL-2.0-only](https://img.shields.io/badge/firmware-GPL--2.0--only-56504a)](NOTICE)
 
-[操作マニュアル](docs/manual.md) · [デモ8曲](docs/demos.md) · [対応機種](docs/build.md#対象機種)
+**[⬇️ SD イメージを入手][latest]**
+
+[🎧 デモを試聴][demo-wav] · [📖 操作マニュアル](docs/manual.md) · [対応機種](docs/build.md#対象機種)
 
 </div>
 
+![GRIDでトラック1のA面とB面を左右に並べ、A面のステップ06を編集中](docs/images/grid5.png)
+
 ## はじめる
 
-1. **イメージを選ぶ。** `binar-y-SD.img` は空の曲から開始。`binar-y-DEMO.img` は128小節の連続デモ **SET** を読み込んで開始します。どちらにも個別のデモ8曲が入っています。
-2. **microSDHC カードに書き込む。** ZIPを展開し、イメージのSHA-256を確認して、カード全体に書き込みます。**カードの既存データは消去されます。** [照合と書き込みの手順](docs/build.md#sd-カード)
-3. **Brain から起動する。** 純正メニューの **ホーム → アクセサリー → 追加コンテンツ → 追加アプリ・動画 → カード → binar-y** を開きます。
-4. **PRESS を聴く。** PW-SH5 は停止中に **調べる → D → PRESS → 決定を2回**。右上の出力を **HP** または **SPK** に切り替え、低めの音量からスペースで再生します。**T1 が TREMOR、T5 が RIPSAW** です。
+必要なのは **SHARP Brain と書き込み用の microSDHC カード**です。PW-SH5 が主な開発対象です。PW-H7800 ではキー操作と内蔵スピーカーを開発版で実機確認し、PW-SH4 向けには専用の起動部品を同梱しています。機種別の操作差と v2.0 の検証範囲を確認してからお試しください。[対応機種と検証範囲](docs/build.md#対象機種)
 
-[デモ8曲の試聴用WAV](https://github.com/Bongorian/binar-y/releases/download/v2.0/binar-y-v2.0-demos-wav.zip)には、各曲とSETを収録しています。v2.0の曲ファイルは **FORMAT 17** です。[保存形式と旧版の扱い](docs/build.md#v20-の保存形式)
+1. **イメージを選ぶ。** [v2.0 の ZIP][sd-v2] に2種類のイメージが入っています。空の曲から作るなら `binar-y-SD.img`、128小節の連続デモ **SET** から始めるなら `binar-y-DEMO.img`。どちらでも個別のデモ8曲を開けます。
+2. **カードに書き込む。** SHA-256 を照合し、イメージをカード全体に書き込みます。**カードの既存データは消去されます。** [SD カードの作成手順](docs/build.md#sd-カード) · [v2.0 の保存形式と旧版の曲](docs/build.md#v20-の保存形式)
+3. **Brain の純正メニューから起動する。** **ホーム → アクセサリー → 追加コンテンツ → 追加アプリ・動画 → カード → binar-y → 決定**。起動時は消音されています。[起動・終了の手順](docs/build.md#起動終了)
 
-## 音色を選び、ステップを打つ
+## ⚡ デモで音を聴く
 
-![VOICE。左の1Aはプリセット名TREMORと音源名SUBKICK、右の1BはRIPSAWとLOGICを上下に表示](docs/images/voice-engine.png)
+PW-SH5 では停止中に **調べる → D → PRESS → 決定を2回**。出力を **HP** または **SPK** に切り替え、低めの音量からスペースで再生します。**T1 の TREMOR** は深い胴鳴りのキック、**T5 の RIPSAW** は粗い倍音を持つベースです。LIVE でほかのトラックをミュートすると、それぞれの音を聴けます。[デモ8曲の紹介](docs/demos.md) · [試聴用 WAV][demo-wav]
 
-**VOICE** ではプリセット名と音源名を上下に表示します。音色名をタップするとエンジンを、**PRESETS** をタップすると工場音色を選べます。**Q** で ENGINE とフィルターの欄を切り替えます。
+## 🎛️ 作曲・音作り・演奏
 
-自分の音色を保存するには、停止・消音して **Brain English → TONES → 保存枠を選ぶ → X → 名前を入力 → 決定を2回**。名前は8文字までです。[音色を編集して保存する手順](docs/manual.md#voiceで編集した音色を保存する)
-
-![GRID。同じトラックの1Aと1Bを左右に表示し、1Aのステップ06をオレンジで選択](docs/images/grid5.png)
-
-**GRID** では、同じトラックのA面とB面を並べて編集できます。作ったパターンを **SONG** の行やシーンに組み、**LIVE** でミュートや面切替を操作します。[画面と上段キーの対応](docs/manual.md#上段7キー)
-
-### 演奏時のキー配置
-
-PW-SH5のLIVEでは、上の2行のキーで同じ列のトラックを操作します。タッチでも MUTE 行をなぞって複数トラックを消音できます。
-
-| 操作 | キー | 反映 |
-| --- | --- | --- |
-| T1〜T8 のミュート | `Q W E R T Y U I` | 押したとき |
-| T1〜T8 の A/B 切替 | `A S D F G H J K` | 次の小節頭 |
-| シーン1〜8 | `Z X C V B N M −` | 次の小節頭 |
-
-## 収録内容
-
-| | 仕様 |
+| 機能 | できること |
 | --- | --- |
-| 作曲 | 8トラック、各4組のA/Bパターン、1パターン最大16ステップ。8シーンと最大64行のSONG |
-| 音作り | 合成モデル23種、PCM 8枠、工場プリセット31種。WAVEの波形編集、ディレイ、マスターの歪みとコンプレッサー |
-| 保存 | 起動用の作業曲、名前付きの曲8枠、ユーザープリセット16枠、名前付きマイク録音24件 |
-| 接続 | ヘッドホンと内蔵スピーカー、USB MIDIホスト。内部22.05 kHz、44.1 kHz・16 bitの左右同一出力 |
+| **シーケンサー** | 8トラックそれぞれに4組の A/B パターン。1パターンは最大16ステップ。GRID で A面と B面を並べ、再生しながら編集できます。 |
+| **シンセとプリセット** | 23種類の合成モデル、31種類の工場プリセット、16枠のユーザープリセット。VOICE で音源を切り替え、エンベロープやフィルターを調整し、WAVE では波形をペンで描けます。 |
+| **サンプラーとマイク** | 8つの PCM 演奏枠。内蔵マイクの録音を名前付きで24件まで SD に保存し、演奏枠へ呼び出せます。PC と WAV の入出力にも対応しています。 |
+| **ソングとライブ** | 8シーンと最大64行のソング構成。LIVE でのミュートと小節頭での A/B 切替、ディレイ、マスターの歪みとコンプレッサー。 |
 
-PW-SH5 のキー・タッチ・ヘッドホンと、PW-H7800 の内蔵スピーカーは開発中の版で実機確認しています。PW-SH4 は専用の起動部品を同梱し、ARMエミュレーションで検証しています。機種ごとの操作差とv2.0の確認範囲は [ビルドと起動](docs/build.md#対象機種) にまとめています。
+![VOICEでプリセット名TREMOR・RIPSAWと音源名SUBKICK・LOGICを上下に表示](docs/images/voice-engine.png)
 
-## 開発とライセンス
+VOICE で音色名をタップすると**エンジン**を、**PRESETS** をタップすると**名前付きプリセット**を選べます。編集した音色は LIBRARY の **TONES** に名前を付けて保存できます。[音色を編集して保存する](docs/manual.md#voiceで編集した音色を保存する) · [マイク録音と PC への取り出し](docs/manual.md#マイク録音)
 
-[ビルド・検証](docs/build.md#linux-ホスト) · [実装の設計](docs/design.md) · [資料一覧](docs/README.md)
+## リポジトリと開発
 
-本体と独自ツールは **GPL-2.0-only** です。Bongorian が開発・保守し、音声制御は Mingyang Li（tslmy）のドライバと Ayachika Kitazaki（kitazaki）の移植を参照しました。起動部品は Brain Hackers などの上流の成果を利用し、字形は Liberation Fonts に由来します。各部品の条件と対応ソースは [LICENSE](LICENSE)、[NOTICE](NOTICE)、[実装の出典とライセンス](docs/references.md) を参照してください。
+| 場所 | 内容 |
+| --- | --- |
+| [`src/`](src/) | Brain 向けファームウェア。発音、シーケンサー、画面、機器制御。 |
+| [`tools/`](tools/) | SD イメージの作成、デモ生成、録音・WAV の変換。 |
+| [`tests/`](tests/) | 音源、保存、画面、入力の試験と ARM エミュレーション。 |
+| [`docs/`](docs/) | 操作マニュアル、起動・ビルド手順、設計、上流の出典。 |
 
-起動画面のロゴと掲載画面は、[本体の描画コード](src/ui.c)を[ホスト試験](tests/ui.c)で実行して出力したものです。
+Linux でのビルドは `make`、ホスト試験は `make check`、SD イメージの生成は `make sd` です。依存パッケージとエミュレーションの手順は [ビルドと検証](docs/build.md#linux-ホスト) にあります。起動画面のロゴと上の画面画像は、[本体の描画コード](src/ui.c)を[ホスト試験](tests/ui.c)から実行して出力しています。
+
+## ライセンスとクレジット
+
+ファームウェアと独自ツールは **GPL-2.0-only** です。Bongorian が開発・保守し、BU26154 の音声制御は Mingyang Li（tslmy）のドライバと Ayachika Kitazaki（kitazaki）の移植を参照しています。起動部品は Brain Hackers などの成果を利用し、画面の字形は Liberation Fonts に由来します。[LICENSE](LICENSE) · [NOTICE](NOTICE) · [寄与・部品ごとのライセンス](docs/references.md) · [v2.0 の対応ソース][sources-v2]
+
+[latest]: https://github.com/Bongorian/binar-y/releases/latest
+[sd-v2]: https://github.com/Bongorian/binar-y/releases/download/v2.0/binar-y-v2.0.zip
+[demo-wav]: https://github.com/Bongorian/binar-y/releases/download/v2.0/binar-y-v2.0-demos-wav.zip
+[sources-v2]: https://github.com/Bongorian/binar-y/releases/download/v2.0/binar-y-v2.0-sources.zip
