@@ -151,14 +151,26 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         x=(((noise+metal)*env)>>11)*env>>11;
         break;
     }
-    case SUB:
-        // Rounded fundamental reinforced by a square one octave below.
+    case SUB: {
+        // DEPTH crossfades from the original SUB into a rounded two-octave
+        // layer. Shape the upper voice independently to keep the low end.
         v->phase+=d;
         v->mod+=d>>1;
-        // Keep the written fundamental prominent even on small monitors.
-        x=round_wave(v->phase)+((v->mod>>31)?512:-512);
+        int centre=round_wave(v->phase);
+        x=centre+((v->mod>>31)?512:-512);
         x+=triangle(2*v->phase+0x40000000u)>>2;
+        if (v->color) {
+            v->pos+=d>>2;
+            int low=(5*round_wave(v->mod)+3*round_wave(v->pos))>>3;
+            int modulation=triangle(3*v->phase)*(2+drive+(int)(v->sweep>>13));
+            v->sweep-=(v->sweep+127)>>7;
+            int upper=triangle(v->phase+(uint32_t)modulation*65536u);
+            int fold=triangle((uint32_t)(upper*(2+(drive>>2)))*262144u+0x40000000u);
+            int deep=(low*5+fold*2+centre)>>3;
+            x+=((deep-x)*(v->color+1))>>4;
+        }
         break;
+    }
     case SYNC: {
         // Sweep the slave ratio and reset it at each master wrap.
         v->phase+=d;
@@ -317,7 +329,7 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
     unsigned shift=bass?9:8;
     v->dc+=v->held-(v->dc>>shift);
     x=limit(v->held-(v->dc>>shift),2048);
-    unsigned attack=(tone>=KICK && tone<=HAT)?tick*8:tick;
+    unsigned attack=(tone>=KICK && tone<=HAT)?tick*8:tone==SUB && v->color?tick*4:tick;
     // Preserve short ratchet attacks even at the minimum gate. The
     // instrument's own decay and pitch sweep keep their original speed.
     attack<<=v->ramp;

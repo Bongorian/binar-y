@@ -312,6 +312,27 @@ static void test_decay_color(void) {
     puts("DECAY gate-relative fall and COLOR voicing OK");
 }
 
+static void test_sub_depth(void) {
+    // Project onto a square at C1 (32.7 Hz), two octaves below the
+    // written C3. Discard the first cycle to avoid measuring the attack.
+    int64_t band[2]={0};
+    for (unsigned depth=0;depth<2;++depth) {
+        Voice v;
+        voice_reset(&v);
+        Patch p={.tone=SUB,.octave=1,.drive=12,.color=depth?15:0};
+        uint32_t phase=0;
+        for (unsigned i=0;i<3372;++i) {
+            phase+=25480119u>>2;
+            int s=synth(&v,&p,1,i*120);
+            assert(s>=-1024 && s<=1024);
+            if (i>=675) band[depth]+=phase>>31?-s:s;
+        }
+        if (band[depth]<0) band[depth]=-band[depth];
+    }
+    assert(band[1]>180000 && band[1]>5*band[0]);
+    puts("SUB: depth adds the two-octave fundamental within the voice limit OK");
+}
+
 static void test_wave_model(void) {
     Machine m={0};
     machine_init(&m);
@@ -1818,8 +1839,9 @@ static void workshop(void) {
     sample_open(&m,0);
     sample_key(&m,1ull<<P,1);
     assert(m.sampler.message==CUT_ARM);
-    sample_key(&m,1ull<<P,1);
-    assert(m.sampler.message==CUT_RECORD);
+    assert(sample_touch(&m,SAMPLE_REC_X+4,SAMPLE_REC_Y+4,1) && m.sampler.message==CUT_WAIT);
+    sample_key(&m,1ull<<BACK,1);
+    assert(m.sampler.open && m.sampler.message==CUT_IDLE);
     sample_key(&m,1ull<<SHIFT,1);
     assert(sample_touch(&m,27,124,1) && sample_touch(&m,825,315,0));
     assert(sample_point(&m.sampler.draft,0)==15 && !sample_point(&m.sampler.draft,31));
@@ -1922,6 +1944,54 @@ static void test_voice(void) {
     assert(!stage_input(&m,1ull<<SPACE_OR_DOWN));
     assert(m.motion_page && m.motion_tab==MOTION_MOD && !m.sound_page);
     puts("VOICE: G/H coarse +-4 clamped, tempo held, SPACE opens MOD OK");
+}
+
+static void test_voice_panel(void) {
+    Machine m={.model=5,.column5=1,.sound_page=1};
+    machine_init(&m);
+    unsigned bpm=m.bpm;
+    assert(!stage_input(&m,panel_key(&m,1ull<<SPACE_OR_DOWN,0)) && m.field==OCTAVE);
+    edit(&m,stage_input(&m,panel_key(&m,1ull<<RIGHT,0)));
+    assert(current(&m)->live.octave==1 && m.field==OCTAVE && m.bpm==bpm);
+    edit(&m,stage_input(&m,panel_key(&m,1ull<<LEFT,0)));
+    assert(!current(&m)->live.octave);
+    assert(!stage_input(&m,panel_key(&m,1ull<<UP,0)) && m.field==MODEL);
+    assert(!stage_input(&m,panel_key(&m,1ull<<UP,0)) && m.field==LEVEL);
+
+    Pattern *pat=current(&m);
+    pat->note[1]=4;
+    pat->locks=1u<<1;
+    pat->stored[1]=pat->live;
+    assert(stage_touch(&m,78,407,1) && m.cursor==1);
+    int gate=VOICE_Y+VOICE_DY+23;
+    assert(stage_touch(&m,VOICE_X+80,gate,1) && m.field==GATE && pat->stored[1].gate==4);
+    assert(stage_touch(&m,VOICE_X+VOICE_COL+50,gate,0));
+    assert(!pat->stored[1].gate && !pat->live.gate && !pat->motion.filter);
+    assert(stage_touch(&m,VOICE_X+40,gate,0) && pat->stored[1].gate==2);
+    assert(!panel_key(&m,(1ull<<SHIFT)|(1ull<<BACK),0) && !pat->stored[1].gate);
+
+    int filter_x=VOICE_X+VOICE_COL+VOICE_SLIDER_X;
+    assert(stage_touch(&m,filter_x+100,VOICE_Y+VOICE_DY+23,1) && m.field==VTYPE && pat->motion.filter==2);
+    assert(!stage_touch(&m,filter_x+10,VOICE_Y+VOICE_DY+23,0) && pat->motion.filter==2);
+    assert(stage_touch(&m,filter_x+VOICE_SLIDER_W,VOICE_Y+2*VOICE_DY+23,1));
+    assert(m.field==VCUT && pat->motion.mod[CUTOFF][1]==128);
+    assert(!stage_input(&m,1ull<<ERASE) && !pat->motion.mod[CUTOFF][1]);
+    assert(stage_touch(&m,VOICE_X+VOICE_W-2,VOICE_PLOT_TOP+12,1) && pat->stored[1].drive==15);
+    assert(stage_touch(&m,VOICE_X+VOICE_SIDE+10,99,1) && m.tracks[0].slot==1);
+    m.playing=m.studio=1;
+    assert(!stage_touch(&m,VOICE_X+10,99,1) && m.tracks[0].slot==1);
+    assert(!stage_touch(&m,VOICE_MIC_X+10,444,1) && !m.sampler.open);
+    m.playing=m.studio=0;
+    current(&m)->live.tone=WTAB;
+    current(&m)->live.color=2;
+    assert(stage_touch(&m,VOICE_SIDE+VOICE_X+10,VOICE_PLOT_TOP+12,1) && m.wave_page && m.wave_no==2);
+    assert(!stage_touch(&m,WAVE_X+6,WAVE_Y,0)); // The opening contact cannot draw.
+    m.wave_page=0;
+    assert(!stage_input(&m,panel_key(&m,1ull<<P,1)) && m.sampler.open);
+    assert(!panel_key(&m,1ull<<P,0) && m.sampler.message==CUT_ARM);
+    assert(!panel_key(&m,1ull<<P,0) && m.sampler.message==CUT_WAIT);
+    assert(sample_touch(&m,SAMPLE_REC_X+4,SAMPLE_REC_Y+4,1) && m.sampler.message==CUT_IDLE);
+    puts("VOICE: physical axes, locked step, fader capture, undo, TYPE, WAVE and recorder access OK");
 }
 
 static void test_voice_crush_cap(void) {
@@ -2124,10 +2194,11 @@ static void test_wave_editor(void) {
     m.waves[3][1]=120;
     assert(!stage_input(&m,1ull<<H) && m.waves[3][1]==127);
     assert(!stage_input(&m,1ull<<G) && m.waves[3][1]==111);
-    // Touch paints a point: column 5, value +50.
+    // Touch paints a point and interpolates between scanned pen positions.
     assert(stage_touch(&m,WAVE_X+WAVE_DX*5+6,WAVE_Y-50,1) && m.wave_pos==5 && m.waves[3][5]==50);
-    assert(!stage_touch(&m,WAVE_X-1,WAVE_Y,1) && m.wave_pos==5);
-    assert(!stage_touch(&m,WAVE_X+WAVE_DX*WAVE_POINTS,WAVE_Y,1) && m.wave_pos==5);
+    assert(stage_touch(&m,WAVE_X+WAVE_DX*8+6,WAVE_Y+10,0) && m.waves[3][6]==30 && m.waves[3][7]==10 && m.waves[3][8]==-10);
+    assert(!stage_touch(&m,WAVE_X-1,WAVE_Y,1) && m.wave_pos==8);
+    assert(!stage_touch(&m,WAVE_X+WAVE_DX*WAVE_POINTS,WAVE_Y,1) && m.wave_pos==8);
     assert(stage_touch(&m,WAVE_X+WAVE_DX*WAVE_POINTS-1,WAVE_Y,1) && m.wave_pos==WAVE_POINTS-1);
     // I fills the next factory shape; ERASE zeroes; U/D switch the slot.
     m.waves[3][0]=1;
@@ -2236,6 +2307,7 @@ int main(int argc,char **argv) {
     test_patterns();
     test_patches();
     test_voice();
+    test_voice_panel();
     test_voice_crush_cap();
     test_voice_studio_live();
     test_motion_tab_kept();
@@ -2249,6 +2321,7 @@ int main(int argc,char **argv) {
     test_synth();
     test_drive();
     test_decay_color();
+    test_sub_depth();
     test_wave_model();
     test_panel_key();
     test_motion_tabs();

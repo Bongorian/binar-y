@@ -2,7 +2,7 @@
 // repaints the changed columns. Source samples stay outside the mixer.
 static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned fault,int first) {
     static uint8_t low[400],high[400],old[32];
-    static unsigned lasttake,lastslot,prior_flags,lastfield;
+    static unsigned lasttake,lastslot,prior_flags,lastfield,peak;
     const SampleEditor *s=&m->sampler;
     SampleCut p=s->draft;
     int draw=!!(p.flags&DRAW_CUT);
@@ -11,29 +11,32 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
     if (first) box(0,0,854,480,NIGHT);
     if (rebuild || lastfield!=s->field) {
         box(0,62,854,60,NIGHT);
-        night_text(28,101,TEXT,draw?"DRAW 32":s->take?"MIC TAKE":(p.flags&MIC_CUT)?(mic_slots&(1u<<s->slot)?"MIC RAM":"MIC LOST"):kit_factory && !(mic_slots&(1u<<s->slot))?"FACTORY":"PCM",WHITE);
+        night_text(173,101,TEXT,draw?"DRAW 32":s->take?"MIC TAKE":(p.flags&MIC_CUT)?(mic_slots&(1u<<s->slot)?"MIC RAM":"MIC LOST"):kit_factory && !(mic_slots&(1u<<s->slot))?"FACTORY":"PCM",WHITE);
         if (!draw) {
-            number(346,100,MONO,n*1000/22050,1,ASH,NIGHT);
-            night_text(358,100,MONO,"MS",ASH);
+            number(361,100,MONO,n*1000/22050,1,ASH,NIGHT);
+            night_text(370,100,MONO,"MS",ASH);
         }
-        // Both header toggles are touchable: draw them as chips so they
-        // read as buttons, not as status text (L5 hidden-touch fix).
         const char *rev=p.flags&REVERSE_CUT?"REVERSE ON":"REVERSE OFF";
-        box(436,76,width(MONO,rev)+16,32,WHITE);
-        print(444,100,MONO,rev,p.flags&REVERSE_CUT?HOT:NIGHT,WHITE);
+        box(SAMPLE_REV_X,SAMPLE_REC_Y,SAMPLE_REV_W,SAMPLE_REC_H,WHITE);
+        print(SAMPLE_REV_X+(SAMPLE_REV_W-width(MONO,rev))/2,100,MONO,rev,p.flags&REVERSE_CUT?HOT:NIGHT,WHITE);
         const char *tog=draw?"SHIFT PCM":"SHIFT DRAW";
-        box(634,76,width(MONO,tog)+16,32,WHITE);
-        print(642,100,MONO,tog,NIGHT,WHITE);
+        box(SAMPLE_DRAW_X,SAMPLE_REC_Y,SAMPLE_DRAW_W,SAMPLE_REC_H,WHITE);
+        print(SAMPLE_DRAW_X+(SAMPLE_DRAW_W-width(MONO,tog))/2,100,MONO,tog,NIGHT,WHITE);
     }
     box(0,0,854,68,NIGHT);
     header_rule();
     nav(NAV_SAMPLE,"SAMPLE");
     night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,voices[TONES+s->slot],HOT);
-    const char *msg[]={"","P AGAIN TO REC","REC  1.49 S","MIC ERROR","MIC RAM","EMPTY","CHECK USB","OUTPUT OFF","NO SIGNAL"};
+    const char *msg[]={"","P / TAP TO REC","REC  1.49 S","MIC ERROR","TAKE READY","EMPTY","USB / MIDI OFF","OUTPUT OFF","NO SIGNAL","GET READY"};
     const char *title=s->message?msg[s->message]:s->take || (mic_slots&(1u<<s->slot))?"MIC RAM":
         "EDIT";
     night_text(246,HEADER_BASE,SMALL,title,s->message?HOT:ASH);
     header_cluster(m,out,vol,fault);
+    const char *record=s->message==CUT_WAIT?"CANCEL":s->message==CUT_RECORD?"REC":
+        s->message==CUT_ARM?"P RECORD":"P MIC";
+    unsigned rec_color=s->message==CUT_ARM || s->message==CUT_WAIT || s->message==CUT_RECORD?HOT:WHITE;
+    box(SAMPLE_REC_X,SAMPLE_REC_Y,SAMPLE_REC_W,SAMPLE_REC_H,rec_color);
+    print(SAMPLE_REC_X+(SAMPLE_REC_W-width(MONO,record))/2,100,MONO,record,INK,rec_color);
     if (draw) {
         for (unsigned i=0;i<32;i++) {
             unsigned v=sample_point(&p,i);
@@ -48,14 +51,19 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
         }
     } else {
         const int16_t *src=s->take?take_pcm:source_pcm[s->slot];
-        if (rebuild) for (unsigned i=0;i<400;i++) {
-            int a=0,b=0;
-            for (unsigned j=i*n/400;j<(i+1)*n/400;j++) {
-                if (src[j]<a) a=src[j];
-                if (src[j]>b) b=src[j];
+        if (rebuild) {
+            peak=0;
+            for (unsigned i=0;i<400;i++) {
+                int a=0,b=0;
+                for (unsigned j=i*n/400;j<(i+1)*n/400;j++) {
+                    if (src[j]<a) a=src[j];
+                    if (src[j]>b) b=src[j];
+                }
+                unsigned pmax=-a>b?-a:b;
+                if (pmax>peak) peak=pmax;
+                low[i]=(-a*93)>>15; high[i]=(b*93)>>15;
+                if (!(i&15)) service();
             }
-            low[i]=(-a*93)>>15; high[i]=(b*93)>>15;
-            if (!(i&15)) service();
         }
         box(27,122,800,195,NIGHT);
         unsigned l=n?p.start*800/n:0,r=n?end*800/n:0;
@@ -80,8 +88,16 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
         print(x+12,351,MONO,fields[j],sel?INK:ASH,bg);
         number(x+143,389,TEXT,values[j],1,sel?INK:WHITE,bg);
     }
+    box(640,400,WIDTH-640,22,NIGHT);
+    if (!draw && s->take) {
+        night_text(698,418,SMALL,"PEAK",ASH);
+        number(788,418,MONO,(peak*100+16384)>>15,1,peak>=32700?HOT:WHITE,NIGHT);
+        night_text(794,418,SMALL,"PCT",ASH);
+    }
     box(0,422,854,58,NIGHT);
-    if (draw) guide_row(458,NIGHT,(GuidePair[]){{"Z","FLIP"},{"X","DOUBLE"},
+    if (s->message==CUT_WAIT || s->message==CUT_RECORD) {
+        if (s->message==CUT_WAIT) guide_row(458,NIGHT,(GuidePair[]){{"BACK","CANCEL"}},1);
+    } else if (draw) guide_row(458,NIGHT,(GuidePair[]){{"Z","FLIP"},{"X","DOUBLE"},
         {"C","SMOOTH"},{"R","REV"},{"ENT","USE"},{"BACK","CANCEL"}},6);
     else guide_row(458,NIGHT,(GuidePair[]){{"U/D","FIELD"},{"L/R","FINE"},
         {"R","REV"},{"SYM","PLAY"},{"ENT","USE"},{"BACK","CANCEL"}},6);

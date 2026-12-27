@@ -62,6 +62,9 @@ static inline unsigned side_at(const Entry *e,unsigned t,unsigned bar) {
 }
 static inline unsigned gate_units(Patch p) { return p.gate?p.gate:8; }
 enum field { MODEL, OCTAVE, GATE, DRIVE, CRUSH, VDECAY, VCOLOR, VTYPE, VCUT, VRES, LEVEL, FIELDS };
+enum { VOICE_SIDE=427, VOICE_X=24, VOICE_W=381, VOICE_COL=199, VOICE_Y=213, VOICE_DY=37,
+       VOICE_ROW_W=177, VOICE_SLIDER_X=8, VOICE_SLIDER_W=161,
+       VOICE_PLOT_TOP=122, VOICE_PLOT_END=179, VOICE_MIC_X=565, VOICE_MIC_W=105 };
 typedef struct {
     Entry row[SONG_ROWS];
     uint8_t length, loop, mode, pos, pass, ended;
@@ -191,7 +194,9 @@ typedef struct {
 } SampleCut;
 enum { REVERSE_CUT=1, DRAW_CUT=2, HAS_POINTS=4, MIC_CUT=8 };
 enum { CUT_START, CUT_END, CUT_IN, CUT_OUT, CUT_GAIN, CUT_REVERSE, CUT_DRAW, CUT_FIELDS };
-enum { CUT_IDLE, CUT_ARM, CUT_RECORD, CUT_FAIL, CUT_TAKEN, CUT_EMPTY, CUT_MUTE, CUT_HP, CUT_SILENT };
+enum { CUT_IDLE, CUT_ARM, CUT_RECORD, CUT_FAIL, CUT_TAKEN, CUT_EMPTY, CUT_MUTE, CUT_HP, CUT_SILENT, CUT_WAIT };
+enum { SAMPLE_REC_X=27, SAMPLE_REC_Y=76, SAMPLE_REC_W=126, SAMPLE_REC_H=32,
+       SAMPLE_REV_X=436, SAMPLE_REV_W=170, SAMPLE_DRAW_X=634, SAMPLE_DRAW_W=185 };
 typedef struct {
     SampleCut draft;
     unsigned slot,open,field,message,take,last,drag,revision;
@@ -222,6 +227,8 @@ typedef struct {
     Song song;
     uint8_t studio, sound_page, field, bits, bit;
     uint8_t wave_page, wave_pos, wave_no; // WAVE editor: open, cursor, bank slot
+    struct { uint8_t field,track,slot,step,dirty; } voice_drag;
+    uint8_t wave_drag;
     int8_t waves[WAVES][WAVE_POINTS]; // user wavetable bank (FORMAT 16 page)
     uint8_t scene_pick, tone_pick, home, column5;
     Scenes scenes;
@@ -254,7 +261,10 @@ enum { TAP_OUT=4 };
 // The header output cluster (BPM divider at x=696, readout ending at
 // x=830) is a touch target on instrument pages that accept touch.
 // See header_cluster in ui.c.
-enum { HEADER_FX_X=333, HEADER_FX_W=77, HEADER_FX_Y=35 };
+enum { HEADER_FX_X=294, HEADER_FX_W=116, HEADER_FX_Y=19, HEADER_FX_H=32 };
+static inline int header_fx_hit(unsigned x,unsigned y) {
+    return x>=HEADER_FX_X && x<HEADER_FX_X+HEADER_FX_W && y>=HEADER_FX_Y && y<HEADER_FX_Y+HEADER_FX_H;
+}
 static inline int header_out_hit(unsigned x,unsigned y) {
     return x>=700 && y<62 ? TAP_OUT : 0;
 }

@@ -474,6 +474,17 @@ int main(void) {
     cut.sampler.draft.end=3490;
     ui_draw(&cut,HP,8,0); check_refresh(&cut,HP,8);
     save("build/sample.rgb565");
+    sample_key(&cut,1ull<<P,0);
+    ui_draw(&cut,HP,8,0);
+    save("build/mic-armed.rgb565");
+    for (unsigned i=0;i<PCM_POINTS;++i)
+        take_pcm[i]=((int)(i%191)-95)*(int)(1+(PCM_POINTS-i)/104);
+    cut.sampler.take=1;
+    cut.sampler.draft=(SampleCut){0};
+    cut.sampler.message=CUT_TAKEN;
+    ui_draw(&cut,OFF,0,0); check_refresh(&cut,OFF,0);
+    save("build/mic-ready.rgb565");
+    sample_open(&cut,0);
     sample_key(&cut,1ull<<SHIFT,0);
     sample_key(&cut,1ull<<X,0);
     sample_touch(&cut,392,142,1); sample_touch(&cut,615,250,0);

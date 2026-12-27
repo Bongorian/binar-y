@@ -58,6 +58,7 @@ check-host: build/BINAR-Y.BIN build/PERF.BIN build/TRACE.BIN build/instrument bu
 emulate: check
 	python3 tests/fetch_dtbs.py
 	PYTHONPATH=.cache/py python3 tests/emulate.py $(DTDIR)
+	PYTHONPATH=.cache/py python3 tests/emulate.py $(DTDIR) --mic
 	PYTHONPATH=.cache/py python3 tests/boot_signal.py $(DTDIR)
 	PYTHONPATH=.cache/py python3 tests/codec.py $(CROSS_COMPILE)nm
 	PYTHONPATH=.cache/py python3 tests/charge.py $(CROSS_COMPILE)nm

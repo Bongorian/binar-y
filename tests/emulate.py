@@ -21,7 +21,7 @@ def surface(frame):
     p=2*854*100
     return frame[p:p+2]
 
-def run(model, slow=False, library=False):
+def run(model, slow=False, library=False, mic=False):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     cpu.ctl_set_cpu_model(UC_CPU_ARM_926)
     cpu.mem_map(0x8000,0x14000)
@@ -80,6 +80,11 @@ def run(model, slow=False, library=False):
         keypad.update({'+':0x64,'>':0x41})
     keypad['@']=keypad['MODE']
     keypad['X'],keypad['Z']=(0x31,0x30) if model==4 else (0x62,0x61)
+    mic_words=0
+    release_frame=release=0
+    if mic:
+        sequence='Fppp..'
+        keypad['p']=0x10
     if library:
         # Model the contiguous files on the generated standard image. Only
         # SONG01 and the boot trace may change, in this private copy.
@@ -129,9 +134,9 @@ def run(model, slow=False, library=False):
     cpu.mem_write(lcd,struct.pack('<I',0xc0000000 if model==4 else 0x50021))
     reset=[]
     def read(uc,access,a,size,value,user):
-        nonlocal now, release, chord_scans
+        nonlocal now, release, release_frame, chord_scans, mic_words
         if a == timer:
-            delta=3 if dma.run or (not library and len(frames)>=sequence.index("P")+1) else 25
+            delta=23 if mic else 3 if dma.run or (not library and len(frames)>=sequence.index("P")+1) else 25
             # Delay the full-screen repaint, then miss one DMA deadline
             # after LCD submission. Both faults used to hide behind HP 08.
             if slow and phase():delta=80
@@ -145,7 +150,7 @@ def run(model, slow=False, library=False):
             uc.mem_write(a,struct.pack('<I',codec.sample()))
         elif a == pin+0x940:
             # No input before the first interactive screen.
-            key=sequence[len(frames)-1] if frames else '.'
+            key=sequence[len(frames)-1] if 0<len(frames)<=len(sequence) else '.'
             # A stuck high row would suppress all dispatch without filtering.
             if model==5 and len(frames)==1 and len(scans)<12:
                 scans.append(a)
@@ -153,6 +158,11 @@ def run(model, slow=False, library=False):
                 return
             if library and len(frames)==sequence.index('!!')+2:
                 # Release ENTER for four complete matrix scans before confirming.
+                release+=1
+                if release<=56: key='.'
+            if mic and key=='p':
+                if release_frame!=len(frames):
+                    release_frame,release=len(frames),0
                 release+=1
                 if release<=56: key='.'
             if key=='.':
@@ -175,11 +185,16 @@ def run(model, slow=False, library=False):
                 row,col=divmod(rc,16)
                 active=(reg(pin+0x740)&256 if col==6 else reg(pin+0x720)&(1<<(16+col)))
                 if active: raw|=1<<(row+(row>=5))
-            if not library and model==5 and len(frames)==1:raw|=0x5f  # C is on GPIO4_7
+            if not library and not mic and model==5 and len(frames)==1:raw|=0x5f  # C is on GPIO4_7
             uc.mem_write(a,struct.pack('<I',raw))
         elif a == lcd and reset:
             if submitted and (now-submitted[0])&0xffffffff<10000:return
             uc.mem_write(a,struct.pack('<I',reg(a)&~1))
+        elif mic and a==0x80046010:
+            uc.mem_write(a,struct.pack('<I',16))
+        elif mic and a==0x80046020:
+            mic_words+=1
+            uc.mem_write(a,struct.pack('<I',(400+(mic_words%191)*75)<<16))
     def write(uc,access,a,size,v,user):
         if a==0x80012000 and v&(1<<29):
             assert not reg(pin+0x720)&(1<<21)
@@ -258,6 +273,15 @@ def run(model, slow=False, library=False):
                 else: assert not codec.trace
                 if len(frames)>len(sequence): uc.emu_stop()
                 return
+            if mic:
+                if mic_words:
+                    assert mic_words==65536 and not dma.run and codec.regs[0,0x20]==0
+                    expected=Path('build/mic-ready.rgb565').read_bytes()
+                    for y in range(26,45):
+                        area=slice(2*(y*854+246),2*(y*854+414))
+                        assert pixels[area]==expected[area],y
+                    uc.emu_stop()
+                return
             if len(frames)<=sequence.index("P")+1:
                 assert not codec.trace
             elif len(frames)<=len(sequence):
@@ -271,11 +295,15 @@ def run(model, slow=False, library=False):
                 uc.emu_stop()
         elif a==lcd+0x180:
             raise AssertionError("PIO write during DMA boot")
-        elif 0x80042000<=a<0x80044000:
+        elif not mic and 0x80042000<=a<0x80044000:
             assert len(frames)>=sequence.index("P")+1
     cpu.hook_add(UC_HOOK_MEM_READ,read,begin=0x80000000,end=0x800fffff)
     cpu.hook_add(UC_HOOK_MEM_WRITE,write,begin=0x80000000,end=0x800fffff)
     cpu.emu_start(base,base+(1<<20), count=500000000)
+    if mic:
+        assert mic_words==65536 and len(frames)>=7,(mic_words,len(frames),log)
+        print('SH5 ARM926: VOICE to SAMPLE, arm, countdown, mic capture and DMA shutdown OK')
+        return
     if library:
         writes=[k for k in card.writes if k not in trace]
         assert len(frames)==len(sequence)+1 and len(set(writes))==len(writes)==48
@@ -367,7 +395,9 @@ def run(model, slow=False, library=False):
     assert region(frames[n+3],20,85,160,145)!=region(frames[i],20,85,160,145)
     assert b'max_render_us=' in log
     print(f'SH{model} ARM926: relocated DTB, UART, {sequence}, LCD, GPIO I2C, {dma.sent} DMA periods, dual mono and mute OK')
-if '--library' in sys.argv:
+if '--mic' in sys.argv:
+    run(5,mic=True)
+elif '--library' in sys.argv:
     run(5,library=True)
 elif len(sys.argv)>2:
     run(int(sys.argv[2]))

@@ -129,7 +129,8 @@ int touch_poll(Machine *m,unsigned now) {
         int down=REG(ADC+0x40)&1;
         // A resistive contact can briefly open during a glide. Require a
         // sustained release only on performance surfaces, never calibration.
-        if ((m->playing || grid_touchable(m) || m->flow.beat || m->wave_page || m->flow.page==DRAW_VIEW) && touch.down && !down && page!=TEST_VIEW) {
+        if ((m->playing || grid_touchable(m) || m->flow.beat || m->wave_page || m->sound_page ||
+             m->sampler.open || m->flow.page==DRAW_VIEW) && touch.down && !down && page!=TEST_VIEW) {
             if (!missing) { gap_start=now; missing=1; }
             if (now-gap_start<16000) { state=1; then=now; return 0; }
         }

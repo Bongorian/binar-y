@@ -620,6 +620,7 @@ static void wave_audition(Machine *m) {
 // I cycles a factory shape into the slot, DEL zeroes it, BACK returns.
 static unsigned wave_key(Machine *m,uint64_t k) {
     m->notice=NORMAL;
+    m->wave_drag=0;
     int8_t *w=m->waves[m->wave_no];
     if (k==1ull<<BACK) { m->wave_page=0; return 0; }
     if (k==1ull<<ENTER) {
@@ -659,6 +660,11 @@ static unsigned wave_key(Machine *m,uint64_t k) {
     return 0;
 }
 
+static void voice_sample(Machine *m) {
+    unsigned tone=patch_at(current(m),m->cursor)->tone;
+    sample_open(m,is_pcm(tone)?tone-TONES:0);
+}
+
 // Consume pads before forwarding transport / hardware actions. This runs
 // once per debounced edge, never inside the sample loop or undo snapshots.
 unsigned stage_input(Machine *m,uint64_t down) {
@@ -670,10 +676,31 @@ unsigned stage_input(Machine *m,uint64_t down) {
         fx_input(m,down);
         return 0;
     }
+    if (m->sound_page && !m->tone_pick && !m->scene_pick && !m->route_page &&
+        (!m->playing || m->studio)) {
+        if (down==(1ull<<UP) || (m->model==5 && down==(1ull<<SPACE_OR_DOWN))) {
+            m->field=(m->field+(m->model==5 && down==(1ull<<UP)?FIELDS-1:1))%FIELDS;
+            return 0;
+        }
+        if (down==(1ull<<LEFT)) return 1u<<E;
+        if (down==(1ull<<RIGHT)) return 1u<<R;
+        if (down==(1ull<<ERASE) && (m->field==VCUT || m->field==VRES)) {
+            uint8_t *lane=&current(m)->motion.mod[m->field==VCUT?CUTOFF:RESONANCE][m->cursor];
+            if (*lane) {
+                snapshot(&m->undo,m,m->track);
+                *lane=0;
+                m->history=m->changed=1;
+            }
+            return 0;
+        }
+        if (!m->playing && down==(1ull<<P)) {
+            voice_sample(m);
+            return 0;
+        }
+    }
     if (!m->route_page && (!m->song.mode || m->studio) && !m->tone_pick && (!m->playing || m->studio) &&
         down==1ull<<SPACE_OR_DOWN) {
-        // Coming from VOICE, land on MOD: the filter is the parameter the
-        // player most often wants next, and it has no VOICE field.
+        // SH4's Space shortcut still reaches MOD from VOICE.
         if (m->sound_page) m->motion_tab=MOTION_MOD;
         m->motion_page=1;
         m->notice=m->sound_page=0;
@@ -855,6 +882,8 @@ static int fx_touch(Machine *m,unsigned x,unsigned y,int edge) {
     return 1;
 }
 
+static int voice_touch(Machine *m,unsigned x,unsigned y,int edge);
+
 // Latch the row on contact. A drag changes each crossed pad once,
 // even if the pen doubles back. Scene recalls are tap-only.
 int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
@@ -864,18 +893,32 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
     if (m->flow.page) return flow_touch(m,x,y,edge);
     if (flow_touch(m,x,y,edge)) return 1;
     if (m->wave_page) {
+        if (edge) m->wave_drag=0;
         if (edge && y>=366 && y<400 && x>=356 && x<356+58*WAVES && (x-356)%58<50) {
             m->wave_no=(x-356)/58;
             return 1;
         }
         if (x<WAVE_X || x>=WAVE_X+WAVE_DX*WAVE_POINTS || y<84 || y>=352) return 0;
-        m->wave_pos=(x-WAVE_X)/WAVE_DX;
-        m->waves[m->wave_no][m->wave_pos]=(int8_t)bound(WAVE_Y-(int)y,-127,127);
-        m->changed=1;
+        if (edge) m->wave_drag=m->wave_no+1;
+        if (m->wave_drag!=m->wave_no+1) return 0;
+        int pos=(x-WAVE_X)/WAVE_DX,prev=m->wave_pos,val=bound(WAVE_Y-(int)y,-127,127);
+        int8_t *wave=m->waves[m->wave_no];
+        if (!edge && pos!=prev) {
+            int step=pos>prev?1:-1,first=wave[prev];
+            for (int i=prev+step;i!=pos;i+=step) {
+                int n=first+(val-first)*(i-prev)/(pos-prev);
+                if (wave[i]!=n) { wave[i]=n; m->changed=1; }
+            }
+        }
+        if (wave[pos]!=val) { wave[pos]=val; m->changed=1; }
+        m->wave_pos=pos;
         if (edge) wave_audition(m);
         return 1;
     }
-    if (m->fx_page && !m->playing) return fx_touch(m,x,y,edge);
+    if (m->fx_page && !m->playing) {
+        if (edge && header_fx_hit(x,y)) { m->fx_page=0; return 1; }
+        return fx_touch(m,x,y,edge);
+    }
     if (m->scene_pick && !m->playing) {
         if (!edge || x<451 || x>=831 || y<125 || y>=400) return 0;
         unsigned dx=x-451,dy=y-125;
@@ -891,6 +934,8 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
         m->tone_choice=tone_cell(m->tone_pick,x/427,row);
         return 2;
     }
+    if (m->sound_page && !m->tone_pick && !m->scene_pick && !m->route_page && !m->motion_page &&
+        !m->home && (!m->playing || m->studio)) return voice_touch(m,x,y,edge);
     if (m->studio==PREP && m->playing) {
         unsigned side=m->tracks[m->track].slot^1u;
         if (!edge || x/427!=(side&1) || x%427<24 || y<133) return 0;
@@ -904,7 +949,7 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
         m->route_page || m->motion_page || m->scenes.armed) return 0;
     static int started_fx;
     if (edge) started_fx=m->fx_page;
-    if (edge && x>=HEADER_FX_X && x<HEADER_FX_X+HEADER_FX_W && y>=HEADER_FX_Y && y<62) { m->fx_page^=1; return 1; }
+    if (edge && header_fx_hit(x,y)) { m->fx_page^=1; return 1; }
     if (started_fx!=m->fx_page) return 0;
     if (m->fx_page) return fx_touch(m,x,y,edge);
     // Allow for edge compression of an uncalibrated resistive panel.
@@ -1216,6 +1261,89 @@ static void adjust(Patch *p,unsigned field,int delta) {
     *values[field]=field==GATE?n%8:n;
 }
 
+static int voice_touch(Machine *m,unsigned x,unsigned y,int edge) {
+    Track *tr=&m->tracks[m->track];
+    unsigned side=x/VOICE_SIDE,local=x%VOICE_SIDE;
+    Pattern *pat=current(m);
+    Patch *p=patch_at(pat,m->cursor);
+    if (edge) {
+        m->voice_drag.field=0;
+        if (!m->playing && y>=437 && y<465 && x>=VOICE_MIC_X && x<VOICE_MIC_X+VOICE_MIC_W) {
+            voice_sample(m);
+            return 1;
+        }
+        if (y>=402 && y<420) {
+            for (unsigned i=0;i<16;++i) {
+                unsigned left=24+49*i+9*(i/4);
+                if (x>=left && x<left+44) { m->cursor=i; return 1; }
+            }
+        }
+        if (side!=(tr->slot&1)) {
+            if (!m->playing && !m->flow.linked && y>=89 && y<115 && local>=VOICE_X && local<VOICE_X+34) {
+                tr->slot=tr->next=(tr->slot&~1u)|side;
+                return 1;
+            }
+            return 0;
+        }
+        if (y>=89 && y<116 && local>=VOICE_X+43 && local<VOICE_X+176) {
+            m->field=MODEL;
+            pick_tone(m,0);
+            return 1;
+        }
+        unsigned field=FIELDS;
+        if (y>=VOICE_PLOT_TOP && y<VOICE_PLOT_END && local>=VOICE_X && local<VOICE_X+VOICE_W) {
+            if (p->tone==WTAB) { edit(m,1u<<ENTER); return 1; }
+            if (is_pcm(p->tone) && !m->playing) { voice_sample(m); return 1; }
+            m->field=DRIVE;
+        } else if (y>=VOICE_Y && y<VOICE_Y+5*VOICE_DY && local>=VOICE_X) {
+            unsigned col=local>=VOICE_X+VOICE_COL;
+            unsigned offset=local-VOICE_X-col*VOICE_COL;
+            if (offset>=VOICE_ROW_W || (y-VOICE_Y)%VOICE_DY>=35) return 0;
+            field=OCTAVE+5*col+(y-VOICE_Y)/VOICE_DY;
+            m->field=field;
+            if ((y-VOICE_Y)%VOICE_DY<18) return 1;
+        } else return 0;
+        m->voice_drag.field=field;
+        m->voice_drag.track=m->track;
+        m->voice_drag.slot=tr->slot;
+        m->voice_drag.step=m->cursor;
+        m->voice_drag.dirty=0;
+    }
+    unsigned field=m->voice_drag.field;
+    if (!field || m->voice_drag.track!=m->track || m->voice_drag.slot!=tr->slot ||
+        m->voice_drag.step!=m->cursor || m->field!=(field==FIELDS?DRIVE:field)) {
+        m->voice_drag.field=0;
+        return 0;
+    }
+    if (field==VTYPE) m->voice_drag.field=0; // TYPE is tap-only.
+    int px=(int)x-VOICE_X-VOICE_SIDE*(tr->slot&1);
+    if (field!=FIELDS) px-=VOICE_SLIDER_X+(field>=VCOLOR?VOICE_COL:0);
+    uint8_t *values[]={&p->tone,&p->octave,&p->gate,&p->drive,&p->crush,&p->decay,&p->color,
+        &pat->motion.filter,&pat->motion.mod[CUTOFF][m->cursor],&pat->motion.mod[RESONANCE][m->cursor],&tr->level};
+    const unsigned limit[]={0,2,8,15,max_crush(p->tone),15,p->tone==WTAB?WAVES-1:15,3,127,127,16};
+    unsigned n,index=field==FIELDS?DRIVE:field;
+    if (field==FIELDS) n=(bound(px,0,VOICE_W-1)*15+(VOICE_W-1)/2)/(VOICE_W-1);
+    else if (field==VTYPE) n=bound(px,0,163)/41;
+    else {
+        n=(bound(px,0,VOICE_SLIDER_W)*limit[field]+VOICE_SLIDER_W/2)/VOICE_SLIDER_W;
+        if (field==GATE) n=n==8?0:n?n:1;
+        if (field==VCUT || field==VRES) ++n;
+    }
+    int enable=(field==VCUT || field==VRES) && !pat->motion.filter;
+    if (n!=*values[index] || enable) {
+        if (!m->voice_drag.dirty) {
+            snapshot(&m->undo,m,m->track);
+            m->voice_drag.dirty=1;
+            m->history=1;
+        }
+        *values[index]=n;
+        if (enable) pat->motion.filter=1;
+        m->changed=1;
+        return 1;
+    }
+    return edge;
+}
+
 static void change(Machine *m,unsigned pressed) {
     if (pressed==(1u<<SYMBOL)) {
         if (m->playing) { m->notice=STOP_FIRST; return; }
@@ -1289,6 +1417,7 @@ static void change(Machine *m,unsigned pressed) {
         m->wave_page=1;
         m->wave_no=p->color&(WAVES-1);
         m->wave_pos=0;
+        m->wave_drag=0;
         return;
     }
     if (pressed & (1u<<A)) cycle_tone(p,1,1);
@@ -2039,7 +2168,11 @@ static uint64_t origin_go(Machine *m,unsigned origin,int off) {
 }
 
 uint64_t panel_key(Machine *m,uint64_t k,int off) {
-    if (m->model!=5 || !k || m->play.page==TEST_VIEW) return k;
+    if (!k || m->play.page==TEST_VIEW) return k;
+    if (m->model!=5) {
+        if (m->sampler.open) { sample_key(m,k,off); return 0; }
+        return k;
+    }
     // Tempo is a macro (user direction 2026-12-27): it changes rarely and
     // must never change by accident, so it lives behind SHIFT chords in
     // every context — arrows step 1, G/H step 5.
@@ -2220,7 +2353,8 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
         if (k==BUTTON(TEMPO_DEC)) return 0;
         return k;
     }
-    if (m->column5 && (k==BUTTON(P) || k==BUTTON(N))) return 0;
+    if (m->column5 && (k==BUTTON(P) || k==BUTTON(N)) &&
+        !(k==BUTTON(P) && m->sound_page && !m->playing)) return 0;
     if (m->column5 && k==BUTTON(SYMBOL) && !m->playing && !m->song.mode) return BUTTON(LISTEN);
     if (m->playing && !m->studio) {
         if (k==BUTTON(UP)) return BUTTON(TEMPO_INC);
@@ -2258,8 +2392,6 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
     if (k==BUTTON(B_OR_M)) return BUTTON(SPACE_OR_DOWN);
     if (k==BUTTON(S_OR_O)) return BUTTON(UP);
     if (m->sound_page) {
-        if (k==BUTTON(UP)) return BUTTON(R);
-        if (k==BUTTON(SPACE_OR_DOWN)) return BUTTON(E);
         if (k==BUTTON(ENTER)) {
             if (patch_at(current(m),m->cursor)->tone!=WTAB) return BUTTON(SHIFT);
             edit(m,1u<<ENTER);

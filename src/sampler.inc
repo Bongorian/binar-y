@@ -40,20 +40,27 @@ static unsigned param_value(const SampleEditor *s) {
     unsigned values[]={p.start,p.end?p.end:cut_length(s),p.attack,p.release,p.gain?p.gain:100,0,0};
     return values[s->field];
 }
+static void sample_record(SampleEditor *s) {
+    s->message=s->message==CUT_WAIT?CUT_IDLE:s->message==CUT_ARM?CUT_WAIT:CUT_ARM;
+    s->drag=0;
+}
+
 void sample_key(Machine *m,uint64_t k,int off) {
     SampleEditor *s=&m->sampler;
     unsigned i=s->slot;
     SampleCut *p=&s->draft;
     if (!s->open || m->playing) return;
+    if (k==(1ull<<P)) { m->audition_note=0; sample_record(s); return; }
+    if (s->message==CUT_WAIT) {
+        if (k==(1ull<<BACK)) s->message=CUT_IDLE;
+        return;
+    }
     m->audition_note=0;
     ++s->revision;
-    unsigned prev=s->message;
     s->message=0;
     if (k==(1ull<<BACK)) {
         sample_render(i,&m->cuts[i],0);
         s->open=0;
-    } else if (k==(1ull<<P)) {
-        s->message=prev!=CUT_ARM?CUT_ARM:off?CUT_RECORD:CUT_MUTE;
     } else if (k==(1ull<<SYMBOL) || k==(1ull<<ENTER)) {
         if (k==(1ull<<SYMBOL) && off) { s->message=CUT_HP; return; }
         sample_render(i,p,s->take);
@@ -98,14 +105,23 @@ void sample_key(Machine *m,uint64_t k,int off) {
 int sample_touch(Machine *m,unsigned x,unsigned y,int edge) {
     SampleEditor *s=&m->sampler;
     SampleCut *p=&s->draft;
+    if (edge && x>=SAMPLE_REC_X && x<SAMPLE_REC_X+SAMPLE_REC_W &&
+        y>=SAMPLE_REC_Y && y<SAMPLE_REC_Y+SAMPLE_REC_H) {
+        m->audition_note=0;
+        sample_record(s);
+        return 1;
+    }
+    if (s->message==CUT_WAIT) return 0;
     if (edge) {
-        s->message=s->drag=0;
+        s->drag=0;
         if (y>=326 && y<399 && x>=27 && x<827) s->field=(x-27)/160;
-        else if (y>=64 && y<118) {
-            if (x>=620) draw_toggle(s);
-            else if (x>=416) p->flags^=REVERSE_CUT;
-            else if ((p->flags&DRAW_CUT) && x<220) s->field=CUT_DRAW;
+        else if (y>=SAMPLE_REC_Y && y<SAMPLE_REC_Y+SAMPLE_REC_H) {
+            if (x>=SAMPLE_DRAW_X && x<SAMPLE_DRAW_X+SAMPLE_DRAW_W) draw_toggle(s);
+            else if (x>=SAMPLE_REV_X && x<SAMPLE_REV_X+SAMPLE_REV_W) p->flags^=REVERSE_CUT;
+            else return 0;
         } else if (y>=122 && y<317 && x>=27 && x<827) s->drag=1;
+        else return 0;
+        s->message=CUT_IDLE;
     }
     if (!edge && !s->drag) return 0;
     ++s->revision;

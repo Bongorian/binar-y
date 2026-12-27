@@ -753,13 +753,16 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
             auto_step();
             if (prev_phase!=automatic) { clock=us(); idle_panel(clock,1); }
         }
-        static unsigned armed_at;
-        if (m.sampler.message!=CUT_ARM) armed_at=0;
-        else if (!armed_at) armed_at=us();
-        else if (us()-armed_at>4000000) { m.sampler.message=0; dirty=1; }
+        static unsigned ready_at;
+        static int waiting;
+        if (!m.sampler.open || m.sampler.message!=CUT_WAIT) waiting=0;
+        else if (!waiting) { ready_at=us()+1000000; waiting=1; }
+        else if ((int32_t)(us()-ready_at)>=0) m.sampler.message=CUT_RECORD;
         if (m.sampler.open && m.sampler.message==CUT_RECORD) {
             SampleEditor *s=&m.sampler;
-            if (sound!=OFF || m.playing || automatic || m.midi || monitor.usb) s->message=CUT_MUTE;
+            if (!m.playing && !automatic && !m.midi && !monitor.usb) pause_output();
+            if (m.playing || automatic || m.midi || monitor.usb) s->message=CUT_MUTE;
+            else if (sound!=OFF) s->message=CUT_FAIL;
             else {
                 if (idle(LCD,1)) {
                     ui_draw(&m,sound,volume,0);
@@ -980,7 +983,7 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                         }
                         if (m.flow.beat && m.playing && (down==(1ull<<SPACE5) || down==(1ull<<LISTEN))) k=down;
                         if ((m.sampler.open || m.flow.page) && (down!=k || (down&(down-1)))) continue;
-                        if (!monitor.page && model==5) {
+                        if (!monitor.page && (model==5 || m.sampler.open)) {
                             if (m.column5 && down==1u<<LISTEN && !m.home && m.play.page!=TEST_VIEW &&
                                 ((!m.play.page && !m.scene_pick && !m.motion_page && !m.route_page) ||
                                  (m.playing && !m.play.audition && sound>OFF))) {
@@ -995,8 +998,6 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                                 if (!m.playing || m.home || m.play.page || m.studio ||
                                     ((k & ~((1ull<<KEY_T)|(1ull<<KEY_S)|(1ull<<KEY_F)))>>HOME_KEY) || (k&(1ull<<TEMPO_INC))) continue;
                             } else {
-                                if (m.sampler.open && down==1ull<<P && m.sampler.message==CUT_ARM &&
-                                    !m.midi && !monitor.usb) pause_output();
                                 if (panel_origin(&m,down)==1 && !m.midi && !monitor.usb)
                                     pause_output();
                                 down=k=panel_key(&m,down,sound<=OFF && !monitor.usb);
