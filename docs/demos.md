@@ -1,4 +1,6 @@
-# DEMOS / 4 曲の構成
+# 🎵 デモ 4 曲
+
+[← 資料一覧](README.md)
 
 ![4曲の選択画面](images/demos.png)
 

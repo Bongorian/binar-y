@@ -2,74 +2,87 @@
 
 # binar-y
 
-**SHARP Brain 用 8 トラック・グルーブボックス**
+<img src="docs/images/boot-logo.png" width="398" height="128" alt="起動画面の binar-y ロゴ">
 
-<kbd>PW-SH4</kbd>　<kbd>PW-SH5</kbd>　/　ARM926EJ-S　·　Bare metal　·　GPL-2.0-only
+**SHARP Brain 用の 8 トラック・ベアメタル・グルーブボックス**
 
-[起動する](docs/build.md)　·　[演奏する](docs/manual.md)　·　[設計を読む](docs/design.md)　·　[実装の出典](docs/references.md)
+[![Release](https://img.shields.io/github/v/release/Bongorian/binar-y?label=release&color=d64000)](https://github.com/Bongorian/binar-y/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Bongorian/binar-y/total?color=56504a)](https://github.com/Bongorian/binar-y/releases)
+[![Platform](https://img.shields.io/badge/Brain-PW--SH4%20%2F%20PW--SH5-d64000)](docs/build.md#対象機種)
+[![License](https://img.shields.io/badge/Firmware-GPL--2.0--only-56504a)](NOTICE)
 
-<img src="docs/images/grid5.png" width="854" alt="GRID。左の白い1AはRASP、右の黒い1BはSYNC。選択中のステップ06とHP 08をオレンジで表示">
+[🚀 はじめる](#-はじめる) · [🎛️ 機能](#-機能) · [🖼️ 画面](#-画面) · [📚 資料](docs/README.md) · [🤝 謝辞とライセンス](#-謝辞とライセンス)
 
-**01　GRID**　／　同じトラックの A 面と B 面を並べて編集する。
+<img src="docs/images/grid5.png" width="854" alt="GRID。左にパターン1A、右に1B。選択ステップとヘッドホン音量をオレンジで表示">
+
+<sub><b>GRID</b> · 同じトラックの A 面と B 面を、並べて編集する。</sub>
 
 </div>
 
-binar-y は電子辞書のキーボードとタッチパネルで、音色の設定、ステップ入力、曲の構成、演奏を行うファームウェアです。純正の Windows CE から SD カード上のローダーを起動し、U-Boot が制御を渡した後は i.MX28 上で直接動作します。演奏に PC や Linux カーネルは不要です。
+電子辞書のキーボードとタッチパネルで、音色を作り、ステップを打ち込み、曲を組み立てて演奏できます。純正の Windows CE から SD カード上のローダーを起動し、U-Boot が制御を渡した後は i.MX28 上で直接動作します。演奏に PC や Linux カーネルは不要です。binar-y は SHARP Brain 向けの非公式プロジェクトです。
 
-## A と B から一曲を組む
+## 🚀 はじめる
 
-各トラックに 4 組の A/B パターンがあります。たとえばキックの A 面に 4 拍を入力し、B 面に休符を埋めるパターンを生成します。キックだけ B 面に切り替えても、ほかの 7 トラックは元のパターンを続けます。
+**[最新版をダウンロード](https://github.com/Bongorian/binar-y/releases/latest)** · [機種ごとの対応範囲](docs/build.md#対象機種) · [操作マニュアル](docs/manual.md)
+
+microSDHC カードと、イメージを書き込むための PC が必要です。配布 ZIP には 2 種類のイメージと、それぞれの SHA-256 が入っています。
+
+| イメージ | 起動時の作業曲 |
+| --- | --- |
+| `binar-y-SD.img` | 空の作業曲。4 曲のデモをメニューから選べる |
+| `binar-y-DEMO.img` | PRESS・RIVET・BREACH をつないだ 96 小節の SET。個別のデモも選べる |
+
+1. ZIP を展開し、[チェックサムの確認と SD カードの作成](docs/build.md#sd-カード)に従って、イメージをカード全体に書き込みます。**書き込み先のカードは消去されます。**
+2. Brain で **ホーム → アクセサリー → 追加コンテンツ → 追加アプリ・動画 → カード → binar-y** を起動します。
+3. PW-SH5 では **調べる → D** で [デモ](docs/demos.md) を開き、上下で選んで **決定を 2 回** 押します。デモ版の SET は起動直後から再生できます。曲を選び直すと RAM の作業曲が置き換わります。
+4. 起動時は消音です。ヘッドホンを耳から外し、停止中の画面右上で **HP** を選んで音量を下げ、**スペース** で再生します。もう一度押すと停止します。
+
+## 🎛️ 機能
+
+- **🥁 A/B パターン**　8 トラックに各 4 組、各パターンは最大 16 ステップ。長さ、発音確率、条件、ラチェット、微小タイミングをトラックやステップごとに設定できます。
+- **🎹 音作り**　合成モデル 20 種と PCM 8 枠。共有ディレイ、歪み、コンプレッサーを搭載。音源は 22.05 kHz で演算し、44.1 kHz・16 bit（左右同一信号）で出力します。
+- **🎚️ 曲構成とライブ**　8 シーン、最大 64 行のソング。1 行は 1〜16 小節。演奏中はトラックを個別に消音し、面とシーンの切替を次の小節頭に予約できます。TAKE で演奏中のシーンの流れを記録し、ソングに反映できます。
+- **💾 保存と接続**　起動用作業曲、名前付きの曲 8 枠、共通音色 8 枠。ユーザー PCM は別ファイル。USB MIDI ホストに対応し、開発版の USB 診断とは停止中に切り替えます。
+
+### 演奏時のキー配置
+
+PW-SH5 系では、上から 2 行は同じ列が同じトラックを指します。たとえばキックだけを B 面に切り替えても、ほかの 7 トラックは今のパターンを続けます。
+
+| 操作 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 反映 |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
+| トラック消音 | Q | W | E | R | T | Y | U | I | 押下時 |
+| A/B 切替 | A | S | D | F | G | H | J | K | 次の小節 |
+| シーン選択 | Z | X | C | V | B | N | M | − | 次の小節 |
+
+タッチでは MUTE 行をなぞって複数トラックを操作できます。左端の MUTE は全体の消音と復帰、A/B は全トラックの面切替です。
+
+## 🖼️ 画面
+
+ロゴと画面例は [本体の描画コード](src/ui.c) を [ホスト試験](tests/ui.c) から呼び出して出力したものです。
 
 <table>
-<tr><td width="50%"><img src="docs/images/beat.png" alt="8行16列のBEAT"><br><b>02　BEAT</b>　8 本のリズムを縦に比較。太い線は現在の面、細い線は反対面。</td>
-<td width="50%"><img src="docs/images/fine.png" alt="FINEで選択列の値を調整"><br><b>03　FINE</b>　DRAW で描いた変化を、ステップ単位で数値調整。</td></tr>
-<tr><td><img src="docs/images/parts.png" alt="PARTSの小節とトラック"><br><b>04　PARTS</b>　小節とトラックの交点から、共有パターンを編集または複製。</td>
-<td><img src="docs/images/chain-live.png" alt="LIVEのS3からS7への切替予約"><br><b>05　LIVE</b>　現在のシーン、次の予約、残り時間を表示。切替は小節頭。</td></tr>
+<tr>
+<td width="50%"><img src="docs/images/beat.png" alt="8行16列のBEAT"><br><b>BEAT</b> · 8 トラックのリズムを比較。太い線が現在の面、細い線が反対面。</td>
+<td width="50%"><img src="docs/images/fine.png" alt="FINEで選択列の値を調整"><br><b>FINE</b> · DRAW で描いた変化を 1 ステップずつ数値で調整。</td>
+</tr>
+<tr>
+<td><img src="docs/images/parts.png" alt="PARTSの小節とトラック"><br><b>PARTS</b> · 小節とトラックの交点から、共有パターンを編集・複製。</td>
+<td><img src="docs/images/chain-live.png" alt="LIVEのS3からS7への切替予約"><br><b>LIVE</b> · 現在のシーン、次の予約、小節の残り時間を表示。</td>
+</tr>
 </table>
 
-画面は [本体の描画コード](src/ui.c) を [ホスト試験](tests/ui.c) から呼び出した表示例です。実機の撮影画像ではありません。
+## 📚 資料を読む
 
-## 演奏時のキー配置
+| | 資料 |
+| --- | --- |
+| 🎹 演奏する | [操作マニュアル](docs/manual.md) · [デモ 4 曲](docs/demos.md) |
+| 🛠️ 作る | [ビルド・起動・検証](docs/build.md) · [起動部品と対応ソース](docs/boot-sources.md) |
+| 🔍 実装を追う | [設計](docs/design.md) · [調査記録](docs/research.md) · [出典と実装の対応表](docs/references.md) |
 
-PW-SH5 系の LIVE では、各行の左から 8 キーを使います。先頭の 2 行は同じ列が同じトラックを指します。
+## 🤝 謝辞とライセンス
 
-|操作|1|2|3|4|5|6|7|8|反映|
-|:--|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:--|
-|トラック消音|Q|W|E|R|T|Y|U|I|押下時|
-|A/B 切替|A|S|D|F|G|H|J|K|次の小節|
-|シーン選択|Z|X|C|V|B|N|M|−|次の小節|
+- **Bongorian** — binar-y の開発と保守。音源、シーケンサー、画面、保存、ビルドと検証の履歴は [コミット一覧](https://github.com/Bongorian/binar-y/commits/main/) にあります。
+- **Mingyang Li（tslmy）と Ayachika Kitazaki（kitazaki）** — BU26154 の PW-SA3 用ドライバの実装と、Linux 5.4 への移植および機種別の音声検証。binar-y ではレジスタ値、起動・停止順序、出力経路の実装に参照しました。[音声制御の系譜](docs/references.md#音声制御の系譜)
+- **Brain Hackers と各上流の作者** — buildbrain、BrainLILO、u-boot-brain、linux-brain の起動・機種対応。**Liberation Fonts の作者** — 画面に組み込んだ Sans と Mono の字形。[各部品の寄与と条件](docs/references.md#配布物のライセンス)
 
-タッチでは MUTE 行をなぞって複数トラックを操作できます。左端の MUTE は全体の消音と復帰、A/B は全トラックの面切替です。出力先の HP / MUTE / SPK は停止中の GRID・SONG 右上にあります。
-
-## 最初の再生
-
-1. [ビルドと SD カードの作成](docs/build.md) に従い、`binar-y-SD.img` を予備カードへ書き込みます。**書き込み先のカードは消去されます。**
-2. Brain で **ホーム → アクセサリー → 追加コンテンツ → 追加アプリ・動画 → カード → binar-y** を起動します。
-3. PW-SH5 では **調べる → D** でデモ一覧を開き、上下で選んで **決定を 2 回** 押します。読み込みで RAM の作業曲が置き換わります。
-4. ヘッドホンを耳から外して **HP** を選び、音量を下げて **スペース** で再生します。停止もスペースです。
-
-[4 曲の構成](docs/demos.md)　／　[作曲・ライブ・保存](docs/manual.md)　／　[実機の対応範囲](docs/build.md#対象機種)
-
-## 実装仕様
-
-|項目|内容|
-|:--|:--|
-|シーケンサー|8 トラック、各 8 パターン、各最大 16 ステップ。トラック別の長さ、確率、条件、ラチェット、微小タイミング|
-|構成|8 シーン、最大 64 行、各行 1〜16 小節。シーンはパターン参照、ミュート、FX 設定を保持|
-|音源|合成モデル 20 種、PCM 8 枠。22.05 kHz で演算し 44.1 kHz に補間。16 bit、左右同一信号|
-|出力|BU26154、SAIF、APBX DMA。ヘッドホンと内蔵スピーカーを手動選択|
-|保存|起動用作業曲、名前付き曲 8 枠、共通音色 8 枠。ユーザー PCM は別ファイル|
-|接続|USB MIDI ホスト、開発版の USB 診断・RAM 転送。各モードは排他|
-
-SHARP の公式ソフトウェアではありません。純正環境の電源管理は演奏中に動作しません。USB 給電中の充電量の増加やヘッドホン端子の自動検出には依存しないでください。
-
-## ソースと資料
-
-- [音源](src/synth.c) · [シーケンサー](src/machine.c) · [編集と曲構成](src/workflow.inc) · [描画](src/ui.c) · [保存](src/storage.c)
-- [設計思想と処理の流れ](docs/design.md) · [起動・音声・表示・キーの調査記録](docs/research.md) · [実装と検証の手順](docs/build.md)
-
-**音声制御の参照元**　[tslmy/buildbrain の PW-SA3 用ドライバ](https://github.com/tslmy/buildbrain/blob/de31a55903c2c2c0ea87946e6ab01f49a0f981c8/os-buildroot/audio/brain-bu26154.c) を基に kitazaki が Linux 5.4 向けに移植した [brainux-audio の保存版](https://github.com/kitazaki/brainux-audio/blob/46c53ffe9ba81277b90f904e4576414cc68a37f7/source/brain-bu26154.c) と [common-test3 版](https://github.com/kitazaki/brainux-audio/blob/46c53ffe9ba81277b90f904e4576414cc68a37f7/testing/common-test3/source/brain-bu26154.c) を参照しています。BU26154 の起動・出力切替は [audio.c](src/audio.c)、転送は [dma.c](src/dma.c) に実装しています。[関数と参照行の対応表](docs/references.md#音声制御の系譜) を参照してください。
-
-起動には [buildbrain](https://github.com/brain-hackers/buildbrain)、[BrainLILO](https://github.com/brain-hackers/brainlilo)、[u-boot-brain](https://github.com/brain-hackers/u-boot-brain) を使用します。デバイスツリーと音声制御では [linux-brain](https://github.com/brain-hackers/linux-brain) と [brainux-audio](https://github.com/kitazaki/brainux-audio) を参照しました。[使用箇所・固定した版・データシート](docs/references.md) に対応関係を記載しています。
-
-binar-y 本体と独自ツールは [GPL-2.0-only](LICENSE)。フォントと外部の起動部品には個別のライセンスが適用されます。
+binar-y 本体と独自ツールは [GPL-2.0-only](LICENSE) です。起動部品と字形にはそれぞれのライセンスが適用されます。SD 内の `licenses/` と `SOURCES.ZIP` に配布時の通知と対応ソースを収録しています。[ライセンスの適用範囲](NOTICE)

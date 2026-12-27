@@ -1,4 +1,6 @@
-# ビルドと起動
+# 🛠️ ビルドと起動
+
+[← 資料一覧](README.md) · [⬇️ 最新リリース](https://github.com/Bongorian/binar-y/releases/latest)
 
 ## 対象機種
 
@@ -8,7 +10,7 @@
 |PW-H7800|SH5 系のキー操作と内蔵スピーカー出力を実機で確認。専用 DTB は収録しない|
 |PW-SH4|専用 U-Boot と DTB を生成。ARM エミュレーション試験の対象。SH5 とキー配置および使用可能な編集画面が異なる|
 
-表の実機確認は開発中の各版で行ったもの。第 39 版の出力選択と保存後の復帰はホスト試験と ARM エミュレーションで検証した。全機種・全機能の動作を保証するものではない。
+実機確認は開発中の各版で実施しました。v1.0 の出力選択と保存後の復帰は、ホスト試験と ARM エミュレーションで検証しています。
 
 ## Linux ホスト
 
@@ -18,8 +20,8 @@
 sudo apt install build-essential gcc-arm-none-eabi binutils-arm-none-eabi \
   git curl ca-certificates python3 python3-dev python3-setuptools \
   bison flex libssl-dev libgnutls28-dev swig device-tree-compiler \
-  dosfstools mtools bc python3-pyelftools
-git clone https://github.com/Bongorian/binar-y.git
+  dosfstools mtools bc python3-pyelftools python3-venv
+git clone --branch v1.0 https://github.com/Bongorian/binar-y.git
 cd binar-y
 make
 make check
@@ -38,16 +40,29 @@ sha256sum -c binar-y-SD.img.sha256
 |`make midi`|ホスト用 MIDI 書き出しツール|
 |`make emulate`|ARM 命令と周辺回路モデルを使った試験。Python の unicorn が必要|
 |`make dev-sd`|`binar-y-DEV.img`。USB 診断と RAM 試験用。unicorn が必要|
-|`make release`|検証後に通常版・デモ版のイメージとハッシュ、マニュアルを `binar-y.zip` にまとめる|
+|`make release`|ホスト・ARM・Windows CE アプリ・FAT の試験を通し、2 種類のイメージ、ハッシュ、資料を `binar-y.zip` にまとめる|
+
+### リリース ZIP を作る
+
+`make release` では Python の Unicorn も使います。開発時と同じ 2.1.4 は仮想環境に入れられます。
+
+```sh
+python3 -m venv --system-site-packages .cache/release-venv
+. .cache/release-venv/bin/activate
+python3 -m pip install 'unicorn==2.1.4'
+make release
+```
 
 ## SD カード
+
+[GitHub Releases](https://github.com/Bongorian/binar-y/releases/latest) から ZIP と `SHA256SUMS` を取得し、同じディレクトリで `sha256sum --ignore-missing -c SHA256SUMS` を実行します。ZIP のファイル名と `OK` を確認し、展開後はディレクトリ内で `sha256sum -c binar-y-SD.img.sha256` または `sha256sum -c binar-y-DEMO.img.sha256` を実行します。
 
 **書き込み先の既存パーティションとデータは失われる。** 消去可能な予備の microSDHC を使い、ほかの外付けストレージは外す。イメージは MBR と 64 MiB の FAT32 パーティションを含む。カードの残りの領域は未割り当てになる。
 
 1. `lsblk -o NAME,PATH,SIZE,MODEL,TRAN,LABEL,MOUNTPOINTS` を接続の前後に実行し、増えたカードを型番と容量で確認する。
 2. マウントされているカードの各パーティションをアンマウントする。
 3. ディスクイメージ復元ツールで `binar-y-SD.img` を**カード全体**に書き込む。イメージファイルを FAT 上にコピーする操作とは異なる。
-4. 書き込みを同期し、復元ツールの照合機能で確認する。Linux では次のコマンドでも先頭から画像サイズ分を比較できる。`/dev/sdX` は確認したカード全体に置き換える。
+4. 書き込みを同期し、復元ツールの照合機能で確認する。Linux では次のコマンドでも先頭からイメージのサイズ分を比較できる。`/dev/sdX` は確認したカード全体に置き換える。
 
 ```sh
 sync
@@ -58,7 +73,7 @@ sudo cmp -n "$(stat -c %s binar-y-SD.img)" binar-y-SD.img /dev/sdX
 
 純正環境で充電してからカードを挿す。**ホーム → アクセサリー → 追加コンテンツ → 追加アプリ・動画 → カード → binar-y → 決定**。起動後は [マニュアル](manual.md) を参照。
 
-通常版は停止・消音で開始する。開発版は LOG DONE で **戻る** を押す。音が出ない場合は、パターンに発音があるか、トラックが消音されていないか、出力と音量の順に確認する。停止して必要な曲を保存し、書き込み終了後に本体背面の RESET で純正環境へ戻る。
+通常版とデモ版は停止・消音で開始する。開発版は LOG DONE で **戻る** を押す。音が出ない場合は、パターンに発音があるか、トラックが消音されていないか、出力と音量の順に確認する。停止して必要な曲を保存し、書き込み終了後に本体背面の RESET で純正環境へ戻る。
 
 ## 開発版の USB
 

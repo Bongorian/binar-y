@@ -6,7 +6,8 @@ work="$PWD/.cache/quiet17"
 mkdir -p "$work"
 git -C "$src" archive --prefix=u-boot-brain/ e8fc0d0cf39d9cd06245ef1777d1cf54258e5cb6 | tar -x -C "$work"
 tree="$work/u-boot-brain"
-sed -i -e '/^#define CONFIG_VIDEO_LOGO$/d' -e '/^#define CONFIG_VIDEO_BMP_LOGO$/d' -e 's/=serial,vga/=serial/g' "$tree/include/configs/brain_mx28_common.h"
+sed -i -e '2i\/* Modified for binar-y on 2026-12-27: disable video logos and use a serial console. */' \
+    -e '/^#define CONFIG_VIDEO_LOGO$/d' -e '/^#define CONFIG_VIDEO_BMP_LOGO$/d' -e 's/=serial,vga/=serial/g' "$tree/include/configs/brain_mx28_common.h"
 tar -czf "$work/u-boot-brain.tar.gz" -C "$work" u-boot-brain
 export CROSS_COMPILE="${CROSS_COMPILE:-arm-none-eabi-}"
 for n in 4 5; do

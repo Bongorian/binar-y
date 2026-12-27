@@ -33,10 +33,15 @@ for f in arch/arm/boot/dts/{imx28-pwsh{4,5}.dts,imx28{,-brain}.dtsi,{mxs,imx28}-
     fetch "$src/upstream/$f" "$linux/$f"
     install -D -m 644 "$src/upstream/$f" "$src/dts/$f"
 done
+for f in LICENSES/{preferred/{GPL-2.0,MIT},exceptions/Linux-syscall-note}; do
+    fetch "$src/upstream/$f" "$linux/$f"
+    install -D -m 644 "$src/upstream/$f" "$src/dts/$f"
+done
 # Expand the kernel symlink and apply the sound label from common-test3.
 cp "$src/dts/include/uapi/linux/input-event-codes.h" "$src/dts/include/dt-bindings/input/linux-event-codes.h"
 dts="$src/dts/arch/arm/boot/dts"
-sed -i 's/^\([[:space:]]*\)sound {/\1sound: sound {/' "$dts/imx28-brain.dtsi"
+sed -i -e '2i\// Modified for binar-y on 2026-12-27: add the sound label from common-test3.' \
+    -e 's/^\([[:space:]]*\)sound {/\1sound: sound {/' "$dts/imx28-brain.dtsi"
 for n in 4 5; do
     cpp -nostdinc -I"$src/dts/include" -undef -D__DTS__ -x assembler-with-cpp "$dts/imx28-pwsh$n.dts" |
         dtc -q -I dts -O dtb -o "$src/$n.dtb"

@@ -1,4 +1,8 @@
-# binar-y ｜ PW-SH4 / PW-SH5 ベアメタル調査メモ
+# 🔬 SHARP Brain の調査記録
+
+[← 資料一覧](README.md)
+
+**対象機種**　PW-SH4・PW-SH5
 
 起動と周辺回路を調査した時点の資料。以下の「試作」は初期の構成を示す。現行の操作は[マニュアル](manual.md)、DMA 構成は[設計](design.md)、ビルドに使う版は[参照一覧](references.md)に記載した。
 

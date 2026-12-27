@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// BU26154 register sequencing: kitazaki/brainux-audio 46c53ffe9ba8,
-// source/brain-bu26154.c and testing/common-test3/source/brain-bu26154.c,
-// derived upstream from tslmy/buildbrain (lmy/buildroot-audio).
-// See docs/references.md for the corresponding functions. No jack detection.
+// Adapted for binar-y's bare-metal I2C/SAIF path on 2026-12-27.
+// BU26154 register sequencing: Ayachika Kitazaki, brainux-audio 46c53ffe9ba8
+// (source/brain-bu26154.c and testing/common-test3/source/brain-bu26154.c).
+// Original Linux driver: Mingyang Li, tslmy/buildbrain. See docs/references.md.
 #include "board.h"
 #include "dma.h"
 #define SCL (1u<<24)

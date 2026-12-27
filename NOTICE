@@ -1,0 +1,14 @@
+binar-y
+Copyright (c) 2026 Bongorian
+
+binar-y のファームウェア、独自ツール、テストおよびプロジェクト資料は、
+個別に示す箇所を除き、GNU General Public License version 2 only
+（SPDX: GPL-2.0-only）に従います。ライセンス本文は LICENSE にあります。
+
+src/type.inc の字形アトラスには SIL Open Font License 1.1 が適用されます。
+上流の著作権表示とライセンス本文は docs/font-license.txt を参照してください。
+
+音声制御は Mingyang Li（tslmy）の BU26154 ドライバと Ayachika Kitazaki
+（kitazaki）の Linux 5.4 移植を参照し、ベアメタル用に実装しています。
+起動部品と DTB の出典、変更、および各部品の著作権表示は
+docs/references.md と docs/boot-sources.md に記載しています。

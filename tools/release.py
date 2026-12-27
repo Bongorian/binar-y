@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 images = [Path('binar-y-SD.img'), Path('binar-y-DEMO.img')]
-files = [Path('README.md'), Path('LICENSE'), *sorted(Path('docs').rglob('*'))]
+files = [Path('README.md'), Path('LICENSE'), Path('NOTICE'), *sorted(Path('docs').rglob('*'))]
 for image in images:
     files.extend([image, image.with_suffix('.img.sha256')])
 tmp = Path('build/release.zip')

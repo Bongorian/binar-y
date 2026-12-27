@@ -19,7 +19,7 @@ def run(*args):
 def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 def program_sources():
-    for pattern in ('Makefile','LICENSE','docs/images/*.png','README.md','uEnv.txt','src/*','tests/*.c','tests/*.py',
+    for pattern in ('Makefile','LICENSE','NOTICE','docs/images/*.png','README.md','uEnv.txt','src/*','tests/*.c','tests/*.py',
                     'tools/*.py','tools/*.sh','tools/*.c','docs/*.md','docs/font-license.txt'):
         yield from sorted(p for p in Path('.').glob(pattern) if p.is_file())
 
@@ -91,6 +91,7 @@ with tempfile.TemporaryDirectory(dir='build') as tmp:
         (directory/'README.TXT').write_bytes(Path('docs/demos.md').read_bytes())
     (root/'licenses/font.txt').write_bytes(Path('docs/font-license.txt').read_bytes())
     (root/'licenses/binar-y.txt').write_bytes(Path('LICENSE').read_bytes())
+    (root/'licenses/notice.txt').write_bytes(Path('NOTICE').read_bytes())
     # Include the matching firmware and host converter, without nesting
     # the original vendor archive or adding any user data.
     with zipfile.ZipFile(root/'SOURCES.ZIP','a',zipfile.ZIP_DEFLATED) as z:

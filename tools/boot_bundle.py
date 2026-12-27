@@ -20,7 +20,8 @@ with ZipFile(data,'w',ZIP_DEFLATED) as z:
         if p.is_file(): z.write(p,p.relative_to(src))
     for n in (4,5):
         z.write(cache/'quiet17'/f'config{n}/.config',f'pwsh{n}.config')
-    z.write('docs/boot-sources.md','README.md')
+    z.writestr('README.md', '# binar-y / Corresponding source\n\n'
+               '[部品の出典と再ビルドの手順](binar-y/docs/boot-sources.md)\n')
 with ZipFile('vendor/boot.zip','w',ZIP_DEFLATED) as z:
     app='アプリ/binar-y/'
     with ZipFile(lilo) as release:
