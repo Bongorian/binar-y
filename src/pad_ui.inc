@@ -1,0 +1,166 @@
+static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
+    static const char *const views[]={"","TOUCH","ALTER","BIT","GHOST","DUAL","KEY TEST"};
+    static const char *const effects[]={"MORPH","FILTER","DAMAGE","ECHO","REPEAT","GATE","DRONE","SPACE","DUAL"};
+    static const char *const ops[]={"NOT","XOR","AND","OR","SHIFT L","SHIFT R","ROT L","ROT R","REVERSE"};
+    static const char *const generator[]={"LESS","MORE","MOVE","FILL","MUTATE","DESTROY"};
+    static const char *const pads_text[]={"1/4","1/8","1/16","1/32","GATE","CRUSH","REV","FREEZE","BRAKE","HALF","DOUBLE","BREAK"};
+    Surface s=m->play;
+    unsigned view=s.page,step=m->step,t=m->track;
+    char name[6];
+    static unsigned prev_x,prev_y,mode,oldpad;
+    int redraw=first || mode!=s.mode;
+    mode=s.mode;
+    // During BIT playback and draft auditions only the transport moves.
+    static unsigned oldmask,oldop,oldplay,oldout;
+    unsigned state=out+1+(vol<<4)+(monitor.warning<<12);
+    if (!first && view>=BIT_VIEW && m->playing && oldplay && s.op==oldop &&
+        oldout==state && oldmask==s.mask) {
+        box(24,467,806,4,TRACK);
+        box(column_x(step),467,41,4,HOT);
+        return;
+    }
+    oldmask=s.mask; oldop=s.op; oldplay=m->playing; oldout=state;
+    if (first) box(0,0,WIDTH,HEIGHT,NIGHT);
+    if (monitor.active) box(24,52,31,3,monitor.warning>=3?RED:monitor.warning==2?HOT:WHITE);
+    box(24,8,806,48,NIGHT);
+    nav(view==TOUCH_VIEW?NAV_XY:view==ALTER_VIEW?NAV_PAD:NAV_BITS,views[view]);
+    if (view==TEST_VIEW) {
+        box(0,53,WIDTH,427,NIGHT);
+        night_text(234,42,MONO,"UNIT",ASH);
+        number(310,42,MONO,m->device.unit,1,HOT,NIGHT);
+        night_text(425,42,MONO,touch.error==1?"ADC ERROR":touch.error?"RETRY":
+                   touch.phase?"TAP CROSS":m->device.calibrated?"CAL OK":"RAW",HOT);
+        night_text(676,42,MONO,touch.down?"DOWN":"UP",WHITE);
+        const char *labels[KEY_COUNT]={"Z","X","C","V","D","G","H","N","P","Q","W","A","E","R","J","L","I","Y",
+            "LEFT","RIGHT","UP","ENT","SYM","SHIFT","BACK","-","SOUND","PREV","NEXT","MY",
+            m->model==4?"T":"U",m->model==4?"S":"O",m->model==4?"F":"K",m->model==4?"B":"M",
+            m->model==4?"SP":"DN","DEL",m->model==5?"HIST":"BPM-",m->model==5?"VOL+":"BPM+","HOME","LIST","TOOLS","56",
+            "EIWA","T","F","B","SP","S","VOL-"};
+        for (unsigned j=0;j<(m->model==4?HOME_KEY:KEY_COUNT);++j) {
+            int x=11+64*(j%13),y=106+65*(j/13);
+            int active=!!(touch.keys&(1ull<<j));
+            box(x,y,61,55,active?HOT:TRACK);
+            print(x+30-width(MONO,labels[j])/2,y+35,MONO,labels[j],active?NIGHT:WHITE,active?HOT:TRACK);
+        }
+        night_text(24,402,MONO,"RAW",ASH);
+        number(142,402,MONO,touch.rawx,4,WHITE,NIGHT);
+        number(220,402,MONO,touch.rawy,4,WHITE,NIGHT);
+        night_text(342,402,MONO,"XY",ASH);
+        number(434,402,MONO,touch.x,3,WHITE,NIGHT);
+        number(504,402,MONO,touch.y,3,WHITE,NIGHT);
+        if (m->model==5) night_text(585,402,MONO,m->column5?"COL 5 ON":"COL 5 OFF",HOT);
+        night_text(24,456,MONO,
+            "ENTER CALIBRATE   DEL RESET XY   X UNIT   BACK EXIT",ASH);
+        if (touch.down && !touch.phase) {
+            int x=6+(touch.x*841+127)/255,y=473-(touch.y*467+127)/255;
+            box(x-6,y-1,13,3,HOT); box(x-1,y-6,3,13,HOT);
+        }
+        if (touch.phase) {
+            int x=touch.phase==3 || touch.phase==4?787:67,y=touch.phase>=5?419:60;
+            box(x-19,y-2,39,5,HOT); box(x-2,y-19,5,39,HOT);
+        }
+        return;
+    }
+    const char *output=output_name(out,vol,0,name);
+    night_text(830-width(TEXT,output),44,TEXT,output,WHITE);
+    if (view==TOUCH_VIEW) {
+        night_text(193,44,TEXT,effects[s.mode],HOT);
+        int focus=s.mode==MORPH || s.mode==DUAL_PAD;
+        night_text(341,42,MONO,!focus?"MASTER":s.all?"ALL":"TRACK",ASH);
+        if (focus && !s.all) number(437,42,MONO,s.focus+1,1,WHITE,NIGHT);
+        night_text(508,42,MONO,s.hold?"HOLD":"RELEASE",WHITE);
+        unsigned x=30+3*s.x,y=367-s.y;
+        if (redraw) box(20,65,814,324,NIGHT);
+        else {
+            box(prev_x-6,96,13,286,NIGHT);
+            box(24,prev_y-6,806,13,NIGHT);
+        }
+        for (unsigned i=0;i<=16;++i) box(30+48*i,93,2,i%4?4:10,ASH);
+        box(24,239,806,1,TRACK); box(413,100,1,281,TRACK);
+        box(24,y,806,1,s.active?AMBER:TRACK); box(x,103,1,277,s.active?AMBER:TRACK);
+        box(x-6,y-6,13,13,s.active?HOT:WHITE);
+        prev_x=x; prev_y=y;
+        box(24,65,806,26,NIGHT);
+        static const char *const axes[][2]={{"0 / A","MUTATE"},{"CUTOFF","RES"},{"BITS","RATE"},
+            {"TIME","FEEDBACK"},{"POSITION","LENGTH"},{"PERIOD","CLOSED"},{"PITCH","SHAPE"},
+            {"SEND","TAIL"},{"BLEND","HEAT"}};
+        night_text(24,84,MONO,axes[s.mode][0],ASH);
+        number(250,84,MONO,s.x,3,WHITE,NIGHT);
+        night_text(372,84,MONO,axes[s.mode][1],ASH);
+        number(606,84,MONO,s.y,3,WHITE,NIGHT);
+        night_text(694,84,MONO,s.mode==MORPH?"B / 1":"SHIFT DUAL",ASH);
+        if (redraw) {
+            box(20,391,814,86,NIGHT);
+            for (int i=0;i<8;++i) {
+                char key[]={pad_labels(m,1)[i],0};
+                box(24+i*101,396,33,30,i==s.mode?HOT:WHITE);
+                print(31+i*101,420,TEXT,key,NIGHT,i==s.mode?HOT:WHITE);
+                night_text(24+i*101,451,MONO,effects[i],i==s.mode?HOT:WHITE);
+            }
+        }
+    } else if (view==ALTER_VIEW) {
+        night_text(211,44,MONO,"HOLD PAD   /   DEL RESET",ASH);
+        for (unsigned i=0;i<12;++i) {
+            if (!first && oldpad!=i+1 && s.pad!=i+1) continue;
+            int x=24+203*(i%4),y=80+119*(i/4),bg=s.pad==i+1?HOT:TRACK;
+            char key[]={pad_labels(m,i/8)[i%8],0};
+            box(x,y,195,111,bg);
+            box(x+14,y+10,34,30,bg==HOT?NIGHT:WHITE);
+            print(x+31-width(TEXT,key)/2,y+34,TEXT,key,bg==HOT?WHITE:NIGHT,bg==HOT?NIGHT:WHITE);
+            for (unsigned j=0;j<8;j++) {
+                int h=i<4?((j%(8>>i))?4:22):i==4?(j%2?4:17):i==5?5+5*(j/2):i==6?22-2*j:
+                    i==7?15:i==8?22-j*3:i==9?10:i==10?(j%2?20:8):j<4?20:3;
+                box(x+76+j*13,y+36-h,9,h,bg==HOT?NIGHT:j%2?ASH:HOT);
+            }
+            print(x+15,y+83,TEXT,pads_text[i],bg==HOT?NIGHT:WHITE,bg);
+        }
+        oldpad=s.pad;
+    } else {
+        const char *title=view==BIT_VIEW?(s.op<9?ops[s.op]:"RANDOM"):
+            view==GHOST_VIEW?generator[s.op]:"MOTION";
+        night_text(193,44,TEXT,title,HOT);
+        if (view==BIT_VIEW && s.op>=9) number(356,42,MONO,s.op-8,2,WHITE,NIGHT);
+        night_text(421,42,MONO,"T",ASH);
+        number(451,42,MONO,t+1,1,WHITE,NIGHT);
+        night_text(516,42,MONO,s.audition?"AUDITION":m->playing?"LIVE":"DRAFT",ASH);
+        int dual=view==DUAL_VIEW;
+        box(24,68,806,337,NIGHT);
+        night_text(24,103,MONO,view==GHOST_VIEW?"SOURCE   /   OTHER SIDE":dual?"0   /   1":"INPUT   /   OUTPUT",ASH);
+        Pattern *p=current(m);
+        if (view==GHOST_VIEW) {
+            number(814,103,MONO,s.seed,3,WHITE,NIGHT);
+            night_text(713,103,MONO,"SEED",ASH);
+        }
+        for (unsigned i=0;i<16;++i) {
+            int x=column_x(i),on=!!(s.mask&(1u<<i)),d=s.draft.motion.dual[i];
+            char key[]={pad_labels(m,i/8)[i%8],0};
+            box(x,131,41,44,p->note[i]?ASH:TRACK);
+            box(x,189,41,132,dual?TRACK:on?WHITE:TRACK);
+            if (dual) box(x,315-8*d,41,6+8*d,i==s.op?HOT:AMBER);
+            else number(x+26,267,MONO,on,1,on?NIGHT:ASH,on?WHITE:TRACK);
+            if (view==GHOST_VIEW) {
+                unsigned hits=1+s.draft.motion.rhythm.step[i].extra;
+                if (on && hits>1) for (unsigned j=0;j<hits;++j) box(x+1+5*j,309,4,9,HOT);
+                if ((s.draft.locks&(1u<<i)) || s.draft.motion.time[i]) box(x+2,191,37,5,HOT);
+            }
+            night_text(x+14,356,MONO,key,WHITE);
+            if (dual) number(x+33,390,MONO,d,2,ASH,NIGHT);
+        }
+        box(24,413,806,49,NIGHT);
+        if (m->column5) {
+            if (s.audition) guide_at(24,445,"SPACE","STOP",NIGHT);
+            else {
+                guide_at(24,445,"L/R",dual?"VALUE":"OP",NIGHT);
+                guide_at(192,445,"C",dual?"FILL":view==GHOST_VIEW?"SEED":"APPLY",NIGHT);
+                if (m->playing) guide_at(351,445,"DEL","RESET",NIGHT);
+                else guide_at(351,445,"ENT",view==GHOST_VIEW?"REPLACE":"KEEP",NIGHT);
+            }
+            guide_at(631,445,"BACK","EXIT",NIGHT);
+        } else night_text(24,446,MONO,s.audition?"LISTEN STOP   /   BACK":m->playing?"C APPLY   DEL RESET   BACK RETURN":
+                   dual?"L/R VALUE   C FILL   LISTEN   ENTER KEEP   BACK":
+                   view==GHOST_VIEW?"L/R TYPE   C SEED   LISTEN   ENTER REPLACE OTHER   BACK":
+                   "L/R OP   C APPLY   LISTEN   ENTER KEEP   BACK",ASH);
+    }
+    box(24,467,806,4,TRACK);
+    box(column_x(step),467,41,4,HOT);
+}

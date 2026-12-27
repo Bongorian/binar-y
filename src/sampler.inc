@@ -1,0 +1,128 @@
+// A draft owns no playback state. Only explicit audition and commit rebuild
+// the PCM cache. Cancel restores that cache from the last accepted recipe.
+static void point_set(SampleCut *p,unsigned i,unsigned value) {
+    unsigned shift=(i&1)*4;
+    p->points[i/2]=(p->points[i/2]&~(15u<<shift))|(value<<shift);
+}
+void sample_open(Machine *m,unsigned slot) {
+    if (m->playing || slot>=PCM_COUNT) return;
+    m->tone_pick=m->home=m->audition_note=0;
+    m->sampler=(SampleEditor){.open=1,.slot=slot,.draft=m->cuts[slot]};
+    if (m->cuts[slot].flags&DRAW_CUT) m->sampler.field=CUT_DRAW;
+}
+static void draw_toggle(SampleEditor *s) {
+    SampleCut *p=&s->draft;
+    if (!(p->flags&HAS_POINTS)) {
+        for (int j=0;j<32;j++) point_set(p,j,j<16?j:31-j);
+        p->flags|=HAS_POINTS;
+    }
+    p->flags^=DRAW_CUT;
+    s->field=(p->flags&DRAW_CUT)?CUT_DRAW:CUT_START;
+    p->start=p->end=0;
+}
+static void trim(SampleEditor *s,int value) {
+    SampleCut *p=&s->draft;
+    int n=cut_length(s),end=p->end && p->end<n?p->end:n;
+    if (!end) return;
+    if (p->start>=end) p->start=0;
+    if (s->field==CUT_START) p->start=value<0?0:value>=end?end-1:value;
+    else p->end=value>=n?0:value<=p->start?p->start+1:value;
+}
+static unsigned clip_param(int v,int lo,int hi) { return v<lo?lo:v>hi?hi:v; }
+static void set_param(SampleEditor *s,int value) {
+    if (s->field<=CUT_END) trim(s,value);
+    else if (s->field==CUT_IN) s->draft.attack=clip_param(value,0,127);
+    else if (s->field==CUT_OUT) s->draft.release=clip_param(value,0,127);
+    else if (s->field==CUT_GAIN) s->draft.gain=clip_param(value,1,200);
+}
+static unsigned param_value(const SampleEditor *s) {
+    SampleCut p=s->draft;
+    unsigned values[]={p.start,p.end?p.end:cut_length(s),p.attack,p.release,p.gain?p.gain:100,0,0};
+    return values[s->field];
+}
+void sample_key(Machine *m,uint64_t k,int off) {
+    SampleEditor *s=&m->sampler;
+    unsigned i=s->slot;
+    SampleCut *p=&s->draft;
+    if (!s->open || m->playing) return;
+    m->audition_note=0;
+    ++s->revision;
+    unsigned prev=s->message;
+    s->message=0;
+    if (k==(1ull<<BACK)) {
+        sample_render(i,&m->cuts[i],0);
+        s->open=0;
+    } else if (k==(1ull<<P)) {
+        s->message=prev!=CUT_ARM?CUT_ARM:off?CUT_RECORD:CUT_MUTE;
+    } else if (k==(1ull<<SYMBOL) || k==(1ull<<ENTER)) {
+        if (k==(1ull<<SYMBOL) && off) { s->message=CUT_HP; return; }
+        sample_render(i,p,s->take);
+        if (!pcm_length[i]) { s->message=CUT_EMPTY; return; }
+        if (k==(1ull<<ENTER)) {
+            if (s->take) {
+                __builtin_memcpy(source_pcm[i],take_pcm,sizeof take_pcm);
+                source_length[i]=PCM_POINTS;
+                mic_slots|=1u<<i;
+            }
+            if (mic_slots&(1u<<i)) p->flags|=MIC_CUT;
+            m->cuts[i]=*p;
+            m->history=0;
+            m->changed=1;
+            set_tone(patch_at(current(m),m->cursor),TONES+i);
+            s->open=0;
+        } else {
+            reset_audio(m);
+            m->audition=(Patch){TONES+i,1,0,0,0};
+            m->audition_note=1;
+            m->audition_tick=0;
+        }
+    } else if (k==(1ull<<SHIFT)) draw_toggle(s);
+    else if (k==(1ull<<R)) p->flags^=REVERSE_CUT;
+    else if (k==(1ull<<ERASE)) { *p=(SampleCut){0}; s->field=0; }
+    else if (k==(1ull<<UP) || k==(1ull<<SPACE_OR_DOWN))
+        s->field=(s->field+(k==(1ull<<UP)?4:1))%5;
+    else if (k==(1ull<<LEFT) || k==(1ull<<RIGHT)) {
+        int v=param_value(s);
+        set_param(s,v+(k==(1ull<<LEFT)?-1:1));
+    } else if ((p->flags&DRAW_CUT) && (k==(1ull<<Z) || k==(1ull<<X) || k==(1ull<<C))) {
+        SampleCut old=*p;
+        for (unsigned j=0;j<32;j++) {
+            unsigned a=sample_point(&old,j);
+            unsigned value=k==(1ull<<Z)?15-a:k==(1ull<<X)?sample_point(&old,2*j):
+                (sample_point(&old,j+31)+2*a+sample_point(&old,j+1)+2)/4;
+            point_set(p,j,value);
+        }
+        s->field=CUT_DRAW;
+    }
+}
+int sample_touch(Machine *m,unsigned x,unsigned y,int edge) {
+    SampleEditor *s=&m->sampler;
+    SampleCut *p=&s->draft;
+    if (edge) {
+        s->message=s->drag=0;
+        if (y>=326 && y<399 && x>=27 && x<827) s->field=(x-27)/160;
+        else if (y>=64 && y<118) {
+            if (x>=620) draw_toggle(s);
+            else if (x>=416) p->flags^=REVERSE_CUT;
+            else if ((p->flags&DRAW_CUT) && x<220) s->field=CUT_DRAW;
+        } else if (y>=122 && y<317 && x>=27 && x<827) s->drag=1;
+    }
+    if (!edge && !s->drag) return 0;
+    ++s->revision;
+    m->audition_note=0;
+    if (!s->drag) return 1;
+    unsigned pos=clip_param((int)x-27,0,799);
+    if (s->field==CUT_DRAW) {
+        int cell=pos/25,val=clip_param((315-(int)y)*16/194,0,15);
+        int from=edge?cell:(int)s->last;
+        int first=sample_point(p,from),step=cell<from?-1:1;
+        for (int j=from+step;j!=cell && from!=cell;j+=step)
+            point_set(p,j,first+(val-first)*(j-from)/(cell-from));
+        point_set(p,cell,val);
+        s->last=cell;
+    } else {
+        unsigned top=s->field<2?cut_length(s):s->field==CUT_GAIN?200:127;
+        set_param(s,(pos*top+399)/799);
+    }
+    return 1;
+}

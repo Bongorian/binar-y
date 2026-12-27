@@ -1,0 +1,182 @@
+// The host allocates files. Opening the library pins their sector chains
+// and contents. Recheck before writing, and commit the inactive copy last.
+#ifdef __arm__
+#define LIB_RAM __attribute__((section(".samples"),aligned(32)))
+#else
+#define LIB_RAM
+#endif
+static Sector songs[13][PAGES] LIB_RAM, patches[2] LIB_RAM;
+static uint32_t book_lba[13][PAGES] LIB_RAM;
+static int best[13];
+
+static unsigned count_pages(unsigned i) { return i==8?2:PAGES; }
+static int book_map(unsigned i,uint32_t *map) {
+    char name[]="SONG01  BIN";
+    if (i>=9) {
+        char demo[]="DEMO01  BIN";
+        demo[5]='1'+i-9;
+        return locate(demo,PAGES,map)==1;
+    }
+    name[5]='1'+i;
+    return locate(i==8?"PATCHES BIN":name,count_pages(i),map)==1;
+}
+static int title_valid(const uint8_t *s) {
+    for (int i=0;i<8;i++) {
+        int c=s[i];
+        if (c && c!=' ' && c!='-' && (c<'A'||c>'Z') && (c<'0'||c>'9')) return 0;
+    }
+    return 1;
+}
+static int presets_valid(const Sector *s,unsigned side) {
+    const uint8_t *p=s->data;
+    if (!same(p,"BYTONE01",8) || p[8]!=side || checksum(p)!=s->words[127]) return 0;
+    for (unsigned i=0;i<8;i++) {
+        const uint8_t *r=p+16+16*i;
+        if (!title_valid(r) || r[8]>=MODELS || r[9]>2 || r[10]>15 ||
+            r[11]>max_crush(r[8]) || r[12]>7) return 0;
+    }
+    return 1;
+}
+static void book_index(unsigned i) {
+    Sector *s=i==8?patches:songs[i];
+    unsigned half=count_pages(i)/2;
+    int a=i==8?presets_valid(s,0):complete(s,0);
+    int b=i==8?presets_valid(s+half,1):complete(s+half,1);
+    unsigned diff=s[half].words[3]-s->words[3];
+    best[i]=-1;
+    if (!a && !b) return;
+    best[i]=!a || (b && diff && diff<0x80000000u);
+    s+=best[i]*half;
+    if (i==8) {
+        for (int j=0;j<8;j++) {
+            const uint8_t *r=s->data+16+16*j;
+            __builtin_memcpy(library.user[j].name,r,8);
+            __builtin_memcpy(&library.user[j].patch,r+8,5);
+        }
+        library.patch_ready=1;
+        return;
+    }
+    SongFile *f=&library.file[i];
+    *f=(SongFile){.ready=1,.rows=s->data[ORDER],.bpm=s->data[10],.scenes=s->data[2]};
+    for (unsigned j=0;j<8;j++) f->name[j]=s[24+j/4].data[502+j%4];
+    if (!title_valid((uint8_t *)f->name)) f->ready=0;
+}
+static void book_scan(void) {
+    unsigned present=0,conflict=0;
+    for (unsigned i=0;i<13;i++) {
+        best[i]=-1;
+        if (!book_map(i,book_lba[i])) continue;
+        present|=1u<<i;
+        for (unsigned k=0;k<count_pages(i);k++) {
+            uint32_t x=book_lba[i][k];
+            for (unsigned j=0;j<PAGES;j++) if (address[j]==x) conflict|=1u<<i;
+            for (unsigned j=0;j<i;j++) if (present&(1u<<j))
+                for (unsigned n=0;n<count_pages(j);n++)
+                    if (book_lba[j][n]==x) conflict|=(1u<<i)|(1u<<j);
+        }
+    }
+    for (unsigned i=0;i<13;i++) if ((present&~conflict)&(1u<<i)) {
+        Sector *s=i==8?patches:songs[i];
+        unsigned j=0;
+        while (j<count_pages(i) && sd_read(book_lba[i][j],s+j)) ++j;
+        if (j==count_pages(i)) book_index(i);
+    }
+}
+static int unchanged(unsigned i) {
+    uint32_t map[PAGES];
+    Sector tmp;
+    Sector *s=i==8?patches:songs[i];
+    if (best[i]<0 || !book_map(i,map)) return 0;
+    for (unsigned j=0;j<count_pages(i);j++)
+        if (map[j]!=book_lba[i][j] || !sd_read(map[j],&tmp) || !same(s+j,&tmp,512)) return 0;
+    return 1;
+}
+static int book_write(Machine *m,unsigned i) {
+    if (i>8) return 0;
+    unsigned slot=library.index,side=1-best[i],half=count_pages(i)/2;
+    Sector *s=i==8?patches:songs[i];
+    unsigned seq=s[best[i]*half].words[3]+1;
+    if (i==8) {
+        Sector *p=patches+side;
+        *p=patches[best[i]];
+        p->data[8]=side;
+        p->words[3]=seq;
+        uint8_t *r=p->data+16+slot*16;
+        __builtin_memcpy(r,library.text,8);
+        __builtin_memcpy(r+8,patch_at(current(m),m->cursor),5);
+        p->words[127]=checksum(p->data);
+        if (!presets_valid(p,side)) return 0;
+    } else {
+        if (m->song.length>SONG_ROWS) return 0;
+        for (unsigned j=0;j<half;j++) encode(m,s+half*side+j,half*side+j,seq);
+        for (unsigned j=0;j<2;j++) {
+            Sector *p=s+half*side+24+j;
+            __builtin_memcpy(p->data+502,library.text+4*j,4);
+            p->words[127]=checksum(p->data);
+        }
+        if (!complete(s+half*side,side)) return 0;
+    }
+    for (unsigned j=half;j--;) {
+        unsigned k=side*half+j;
+        Sector check;
+        if (!sd_write(book_lba[i][k],s+k) || !sd_read(book_lba[i][k],&check) ||
+            !same(&check,s+k,512)) return 0;
+    }
+    book_index(i);
+    return best[i]==(int)side;
+}
+static void book_open(Machine *m,int blank) {
+    unsigned model=m->model,col=m->column5,state=m->storage;
+    uint8_t device[sizeof m->device];
+    __builtin_memcpy(device,&m->device,sizeof device);
+    __builtin_memset(m,0,sizeof *m);
+    machine_init(m);
+    if (!blank) {
+        unsigned i=library.index+(library.page==DEMO_VIEW?9:0);
+        for (unsigned t=0;t<TRACKS;t++) decode(m,songs[i]+best[i]*BANK_SIDE+t,t);
+    }
+    __builtin_memcpy(&m->device,device,sizeof device);
+    m->model=model; m->column5=col;
+    m->storage=state==SD_SAVED?SD_OK:state;
+    m->changed=1;
+    mic_slots=0;
+    for (unsigned i=0;i<8;i++) sample_render(i,&m->cuts[i],0);
+    library.page=0;
+}
+void library_io(Machine *m,int muted) {
+    Library *l=&library;
+    unsigned op=l->action;
+    l->action=LIB_IDLE; l->mode=LIB_BROWSE;
+    if (!op || !l->page) return;
+    if (m->playing || !muted || m->midi || !m->home || l->index>=8) {
+        l->message=LIB_LOCKED; return;
+    }
+    if (l->page==DEMO_VIEW && (l->index>=4 || (op!=LIB_SCAN && op!=LIB_READ))) {
+        l->message=LIB_LOCKED; return;
+    }
+    if (op==LIB_CLEAR) { book_open(m,1); return; }
+    if (!sd_ready() || (m->storage!=SD_OK && m->storage!=SD_SAVED && m->storage!=SD_RECOVER)) {
+        l->message=LIB_NOSD; return;
+    }
+    if (op==LIB_SCAN) {
+        book_scan();
+        if (l->quick && l->page==FILES_VIEW) {
+            l->quick=0;
+            for (unsigned j=0;j<8;j++) if (l->file[j].ready && !l->file[j].name[0]) {
+                l->index=j; library_key(m,1ull<<X); break;
+            }
+        }
+        return;
+    }
+    unsigned i=l->page==PATCH_VIEW?8:l->index+(l->page==DEMO_VIEW?9:0);
+    if (l->page==FACTORY_VIEW || !(i==8?l->patch_ready:l->file[i].ready)) return;
+    if (unchanged(i)) {
+        if (op==LIB_READ && i!=8 && l->file[i].name[0]) { book_open(m,0); return; }
+        if (op==LIB_WRITE && l->text[0] && title_valid((uint8_t *)l->text) && book_write(m,i)) {
+            l->message=LIB_SAVED; return;
+        }
+    }
+    l->message=LIB_ERROR;
+    if (i==8) l->patch_ready=0;
+    else l->file[i].ready=0;
+}

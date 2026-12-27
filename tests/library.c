@@ -1,0 +1,116 @@
+// Run against a private RAM copy of the generated card, never a device.
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "../src/storage.c"
+static unsigned char disk[68157440];
+static unsigned writes,cut,allowed;
+int sd_ready(void) { return 1; }
+int sd_read(uint32_t block,Sector *s) {
+    assert(block<sizeof(disk)/512);
+    memcpy(s,disk+block*512,512); return 1;
+}
+int sd_write(uint32_t block,const Sector *s) {
+    unsigned hit=0;
+    for (unsigned i=0;i<count_pages(allowed);i++) hit|=book_lba[allowed][i]==block;
+    assert(hit);
+    memcpy(disk+block*512,s,++writes==cut?132:512);
+    return 1;
+}
+static Machine m;
+static void scan_files(void) {
+    m.home=1;
+    library=(Library){.page=FILES_VIEW,.action=LIB_SCAN};
+    library_io(&m,1);
+    for (unsigned i=0;i<8;i++) assert(library.file[i].ready);
+    assert(library.patch_ready);
+}
+static void key(int k) { library_key(&m,1ull<<k); }
+static void save(void) {
+    key(X); key(V); key(KEY_B); key(B_OR_M); key(P);
+    assert(!strcmp(library.text,"VBMP"));
+    key(ENTER);
+    assert(!library.action && library.mode==LIB_REPLACE);
+    key(ENTER);
+    assert(library.action==LIB_WRITE);
+    library_io(&m,1);
+}
+int main(int argc,char **argv) {
+    assert(argc==2);
+    FILE *f=fopen(argv[1],"rb");
+    assert(f && fread(disk,1,sizeof disk,f)==sizeof disk); fclose(f);
+    machine_init(&m); storage_load(&m); m.model=5; m.column5=1;
+    scan_files();
+    for(unsigned i=0;i<8;i++)assert(library.file[i].ready && !library.file[i].name[0]);
+    const char *titles[]={"PRESS","RIVET","BREACH","SPLIT"};
+    for(unsigned i=0;i<4;i++) {
+        scan_files();key(LEFT);assert(library.page==DEMO_VIEW);
+        assert(library_touch(&m,62,98+i*80,1) && library.index==i);
+        assert(!strcmp(library.file[9+i].name,titles[i]));
+        key(X);assert(!library.mode);
+        library.action=LIB_WRITE;library_io(&m,1);assert(!writes && library.message==LIB_LOCKED);
+        scan_files();key(LEFT);library.index=i;key(ENTER);key(ENTER);library_io(&m,1);
+        assert(!m.home && m.song.length==8 && m.scenes.used==3 && !writes);
+    }
+    m.home=1;library=(Library){.page=FILES_VIEW,.quick=1,.action=LIB_SCAN};
+    library_io(&m,1);assert(library.mode==LIB_NAME && library.index==0);
+    key(BACK);scan_files();
+    assert(!library.file[7].name[0] && !writes);
+    key(X); key(T_OR_U); key(SPACE5); key(Q); key(W); key(ENTER);
+    assert(!strcmp(library.text,"U QW") && library.mode==LIB_REPLACE);
+    key(BACK);
+    assert(!library.action && library.mode==LIB_BROWSE);
+    key(C); key(BACK);
+    assert(!library.action && !writes && !m.playing && library.mode==LIB_BROWSE);
+    m.device.calibrated=1; m.device.xy[2]=1337;
+    m.bpm=165; current(&m)->note[2]=9;
+    allowed=library.index=7;
+    save();
+    assert(writes==32 && library.message==LIB_SAVED);
+    m.bpm=145;
+    scan_files(); library.index=7;
+    assert(!strcmp(library.file[7].name,"VBMP"));
+    cut=64;
+    save();
+    assert(library.message==LIB_ERROR);
+    scan_files();
+    library.index=7;
+    assert(library.file[7].bpm==165);
+    key(C); key(ENTER); library_io(&m,1);
+    assert(!m.home && !m.song.length && m.bpm==120 && m.changed);
+    scan_files(); library.index=7;
+    key(ENTER); key(ENTER); library_io(&m,1);
+    assert(m.bpm==165 && m.device.xy[2]==1337 && m.column5 && current(&m)->note[2]==9);
+    scan_files(); key(LEFT); key(LEFT); key(ENTER);
+    assert(!m.home && current(&m)->live.tone==KICK);
+    scan_files(); key(RIGHT); allowed=8;
+    save();
+    assert(library.message==LIB_SAVED && writes==65);
+    scan_files(); key(RIGHT);
+    assert(!strcmp(library.user[0].name,"VBMP"));
+    current(&m)->live.tone=SYNC;
+    key(ENTER);
+    assert(current(&m)->live.tone==KICK);
+    scan_files(); key(RIGHT);
+    library.action=LIB_WRITE; m.playing=1;
+    library_io(&m,1); assert(writes==65 && library.message==LIB_LOCKED);
+    m.playing=0; scan_files(); library.index=7;
+    disk[512*book_lba[7][4]+53]^=1;
+    save(); assert(writes==65 && library.message==LIB_ERROR);
+    for (unsigned i=0;i<PAGES;i++) assert(!memcmp(disk+512*address[i],&original[i/BANK_SIDE][i%BANK_SIDE],512));
+    static WorkTransfer w;
+    m.cursor=13; m.changed=1;
+    mic_slots=2;source_length[1]=PCM_POINTS;source_pcm[1][542]=1637;
+    assert(stage_work(&m,&w));
+    static Machine copy;
+    copy.model=5; copy.storage=SD_OK;
+    mic_slots=0;source_pcm[1][542]=0;
+    assert(resume_work(&copy,&w));
+    assert(copy.changed && copy.cursor==13 && copy.bpm==m.bpm && copy.model==5);
+    assert(mic_slots==2 && source_pcm[1][542]==1637 && writes==65);
+    assert(!memcmp(m.bank,copy.bank,sizeof m.bank));
+    w.bank[7].data[77]^=1;
+    assert(!resume_work(&copy,&w) && copy.cursor==13);
+    puts("Four protected demos, quick name, RAM-only handoff and damaged transfer rejection OK");
+    puts("Library: named song, torn commit, new/load, device calibration, preset reuse, stale media and work file isolation OK");
+}

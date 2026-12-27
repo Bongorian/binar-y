@@ -1,0 +1,5 @@
+bootorder=sd
+image=brain.zImage
+loadaddr=0x42000000
+fdt_addr=0x41000000
+verbose=yes
