@@ -349,6 +349,10 @@ int main(void) {
     m.bpm=200;
     ui_draw(&m,HP,24,0);
     save("build/home-dirty.rgb565");
+    library_new_from_home();
+    ui_draw(&m,HP,24,0);
+    save("build/new-song.rgb565");
+    library=(Library){0};
     m.changed=m.track=0;
     m.bpm=120;
     library=(Library){.page=FILES_VIEW,.index=2};

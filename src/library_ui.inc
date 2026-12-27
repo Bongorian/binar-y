@@ -5,10 +5,22 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     const Preset *patch=factory?factory_preset:library.user;
     const SongFile *f=l->file+id+(demo?9:0);
     const char *titles[]={"DEMOS","SONGS","TONES","FACTORY"};
+    int direct_new=l->home_new && l->mode==LIB_NEW;
     box(0,0,WIDTH,HEIGHT,NIGHT);
-    nav(NAV_FILE,"LIBRARY");
+    nav(NAV_FILE,direct_new?"NEW SONG":"LIBRARY");
     header_rule();
     header_cluster(m,out,vol,fault);
+    if (direct_new) {
+        box(24,95,806,274,DECK);
+        print(52,171,LARGE,"START AN EMPTY SONG",WHITE,DECK);
+        print(54,227,TEXT,"REPLACE CURRENT SONG IN RAM",WHITE,DECK);
+        print(54,277,MONO,m->changed?"UNSAVED EDITS WILL BE LOST":"SAVED SONGS STAY ON SD",
+            m->changed?HOT:ASH,DECK);
+        box(24,424,806,1,TRACK);
+        guide(24,"ENT","CONFIRM");
+        guide(LIB_CANCEL_X,"BACK","CANCEL");
+        return;
+    }
     box(0,70,427,354,BG);
     for (int j=0;j<4;j++) {
         int sel=(l->page%4)==j,x=LIB_X+j*LIB_TAB_DX;
@@ -48,7 +60,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     } else if (l->mode) {
         const char *prompt[]={"","NAME","LOAD SONG","NEW SONG","SAVE AS"};
         night_text(454,118,TEXT,prompt[l->mode],HOT);
-        const char *val=l->mode==LIB_NEW?"BLANK":l->mode==LIB_LOAD?name:l->text;
+        const char *val=l->mode==LIB_NEW?"EMPTY SESSION":l->mode==LIB_LOAD?name:l->text;
         night_text(454,190,LARGE,val,WHITE);
         box(454,210,374,2,TRACK);
         if (l->mode==LIB_NAME) {
@@ -99,6 +111,8 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     const char *msg[]={"","SAVED","EMPTY","SD ERROR","NO FILE","LOCKED","NO SAMPLE"};
     if (l->action) return;
     if (l->message) night_text(454,417,SMALL,msg[l->message],HOT);
+    if (l->page==FILES_VIEW && !l->mode && l->message!=LIB_LOCKED)
+        guide_at(LIB_NEW_X,LIB_NEW_Y,"C","NEW SONG",NIGHT);
     if (l->message==LIB_LOCKED) {
         guide_row(458,NIGHT,(GuidePair[]){{"BACK","EXIT"}},1);
     } else if (l->mode) {
@@ -108,7 +122,6 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
         GuidePair help[6]={{"L/R","TAB"},{"U/D","ROW"},{"ENT",song?"LOAD":"APPLY"}};
         unsigned n=3;
         if (!factory && !demo) help[n++]=(GuidePair){"X","SAVE AS"};
-        if (song && !demo) help[n++]=(GuidePair){"C","NEW"};
         help[n++]=(GuidePair){"BACK","EXIT"};
         guide_row(458,NIGHT,help,n);
     }

@@ -245,6 +245,9 @@ static void transport(const Machine *m,enum output out,unsigned vol,unsigned fau
             int prep=m->studio==PREP;
             night_text(227,HEADER_BASE,SMALL,prep?"EDIT":"NEXT",ASH);
             night_text(285,HEADER_BASE,MONO,slots[prep?slot^1:m->tracks[m->track].next],WHITE);
+        } else if (m->tone_pick && m->tone_target) {
+            night_text(227,HEADER_BASE,SMALL,m->tone_target==TONE_MAIN?"MAIN TONE":"STEP",ASH);
+            if (m->tone_target==TONE_STEP) number(303,HEADER_BASE,MONO,m->cursor+1,2,WHITE,NIGHT);
         } else if (m->flow.linked) {
             night_text(227,HEADER_BASE,SMALL,"ROW",ASH);
             number(303,HEADER_BASE,MONO,s->pos+1,2,WHITE,NIGHT);
@@ -304,7 +307,7 @@ static void fixed(const Machine *m) {
     if (m->column5 && m->tone_pick==2) help="TAP TEST   M SAMPLE   ENT SET   BACK EXIT";
     if (m->column5) {
         if (m->tone_pick) {
-            if (m->tone_pick==2)
+            if (m->tone_pick==2 && m->tone_target==TONE_CURRENT)
                 guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"M","SAMPLE"},{"BACK","EXIT"}},4);
             else
                 guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"BACK","EXIT"}},3);
@@ -322,7 +325,7 @@ static void fixed(const Machine *m) {
         } else if (m->flow.linked) {
             guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"},{"BACK","PARTS"}},4);
         } else {
-            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"},{"EIWA","VOICE"},{"MY","MOTION"}},5);
+            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"T","TONE"},{"N","BEAT"},{"P","DRAW"},{"EIWA","VOICE"}},5);
         }
     } else print(24,458,MONO,help,WHITE,INK);
 }
@@ -333,7 +336,7 @@ static unsigned local_step(const Machine *m,unsigned t) {
 }
 
 static void grid_cell(unsigned side,unsigned i,unsigned note,Patch p,int locked,
-                      int focus,int cursor,int playing,int outside) {
+                      int focus,int cursor,int playing,int outside,int tone_button) {
     int x=24+427*side+96*(i%4),y=133+65*(i/4);
     unsigned fg=side?WHITE:INK;
     unsigned bg=focus?HOT:outside?(side?NIGHT:BG):side?(note?TRACK:DECK):(note?WHITE:PALE);
@@ -343,7 +346,11 @@ static void grid_cell(unsigned side,unsigned i,unsigned note,Patch p,int locked,
     number(x+30,y+21,MONO,i+1,2,dim,bg);
     if (cursor && !focus) box(x,y,91,3,side?HOT:BURNT);
     if (playing) box(x,y,91,5,focus?INK:HOT);
-    if (locked) box(x+72,y+10,9,9,focus?INK:side?HOT:BURNT);
+    if (tone_button && note) {
+        unsigned cap=locked?HOT:side?DECK:BG;
+        box(x+GRID_LOCK_X,y+GRID_LOCK_Y,GRID_LOCK_W,GRID_LOCK_H,cap);
+        print(x+GRID_LOCK_X+8,y+19,SMALL,"T",locked?INK:dim,cap);
+    } else if (locked) box(x+72,y+10,9,9,focus?INK:side?HOT:BURNT);
     if (note) {
         print(x+9,y+47,TEXT,pitch[note],focus?INK:fg,bg);
         number(x+10+width(TEXT,pitch[note])+13,y+47,TEXT,p.octave+2,1,focus?INK:fg,bg);
@@ -354,6 +361,7 @@ static void grid_cell(unsigned side,unsigned i,unsigned note,Patch p,int locked,
 
 static void grid_view(Machine *m,int first) {
     static unsigned header[2],cells[2][16];
+    int editable=grid_touchable(m);
     for (unsigned side=0;side<2;++side) {
         unsigned slot=(m->tracks[m->track].slot&~1u)+side;
         Pattern *pat=&m->bank[m->track][slot];
@@ -363,13 +371,20 @@ static void grid_view(Machine *m,int first) {
         unsigned pos=m->cursor;
         Patch p=*patch_at(pat,pos);
         unsigned lock=(pat->locks>>pos)&1;
-        unsigned id=patch_code(p)|(active<<17)|(lock<<18)|(slot<<19);
+        unsigned id=patch_code(p)|(active<<17)|(lock<<18)|(slot<<19)|
+            (pat->live.tone<<22)|(editable<<27);
         if (first || id!=header[side]) {
             box(x,77,380,52,bg);
             box(x,86,40,33,active?HOT:fg);
             print(x+6,111,TEXT,slots[slot],active?INK:bg,active?HOT:fg);
-            print(x+57,111,TEXT,voices[p.tone],fg,bg);
-            print(x+165,109,MONO,lock?"LOCK":"MAIN",dim,bg);
+            if (editable) {
+                box(x+GRID_TONE_X,86,GRID_TONE_W,33,side?DECK:PALE);
+                print(x+GRID_TONE_X+9,110,TEXT,voices[pat->live.tone],fg,side?DECK:PALE);
+                print(x+GRID_TONE_X+96,108,SMALL,"MAIN",dim,side?DECK:PALE);
+            } else {
+                print(x+57,111,TEXT,voices[p.tone],fg,bg);
+                print(x+165,109,MONO,lock?"LOCK":"MAIN",dim,bg);
+            }
             if (m->studio==PREP) print(x+313,109,MONO,active?"EDIT":"PLAY",active?HOT:fg,bg);
             box(x,393,380,26,bg);
             const unsigned values[]={p.drive,p.crush,gate_units(p)};
@@ -391,7 +406,7 @@ static void grid_view(Machine *m,int first) {
                     box(x+251+i*8,87,6,30,bg);
                     box(x+251+i*8,117-h,6,h,sel?HOT:side?ASH:DIM);
                 }
-                grid_cell(side,i,note,v,locked,active && sel,sel,play,outside);
+                grid_cell(side,i,note,v,locked,active && sel,sel,play,outside,editable);
             }
             cells[side][i]=cell;
         }
@@ -564,7 +579,8 @@ static void tone_picker(Machine *m,int first) {
         "SAW / PULSE","DETUNE","PLUCK","LASER"
     };
     Pattern *pat=current(m);
-    unsigned saved=patch_at(pat,m->cursor)->tone,tone=m->tone_choice,lock=(pat->locks>>m->cursor)&1;
+    unsigned lock=m->tone_target!=TONE_MAIN && (pat->locks&(1u<<m->cursor));
+    unsigned saved=(lock?pat->stored[m->cursor]:pat->live).tone,tone=m->tone_choice;
     static unsigned last;
     unsigned id=tone|(lock<<5)|(m->model<<6)|(saved<<10)|(m->column5<<15);
     if (!first && id==last) return;
@@ -875,7 +891,7 @@ static void live_fx(const Machine *m,int first) {
         }
         if (m->column5) guide(24,"O/P","SEND LV");
         else night_text(24,458,MONO,m->model==5?"ENG/JPN AMOUNT":"PREV/NEXT AMOUNT",WHITE);
-        guide(239,"SHIFT","SEND OFF");
+        guide(239,m->column5?"L":"SHIFT","SEND OFF");
         guide(689,"BACK",m->playing?"LIVE":"EXIT");
     }
     if (first || last_bypass!=fx->bypass) {
@@ -1801,11 +1817,12 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
         night_text(453,167,MONO,explanation[which],ASH);
         box(453,201,377,1,TRACK);
         if (live->column5) {
-            guide_at(453,242,"D","DEMOS",NIGHT);
-            guide_at(453,287,"X","SAVE AS",NIGHT);
-            guide_at(453,332,"LEFT","SONG FILES",NIGHT);
-            guide_at(453,377,"RIGHT","USER TONES",NIGHT);
-            guide_at(453,413,"AUDIO","MUTE / RESUME",NIGHT);
+            guide_at(HOME_NEW_X,HOME_NEW_Y,"C","NEW SONG",NIGHT);
+            guide_at(453,277,"D","DEMOS",NIGHT);
+            guide_at(453,312,"X","SAVE AS",NIGHT);
+            guide_at(453,347,"LEFT","SONG FILES",NIGHT);
+            guide_at(453,382,"RIGHT","USER TONES",NIGHT);
+            guide_at(453,417,"AUDIO","MUTE / RESUME",NIGHT);
         } else guide_at(453,254,"LIST","OPEN LIST",NIGHT);
         if (live->midi || monitor.usb) night_text(453,458,SMALL,"USB ACTIVE",ASH);
         page=0;

@@ -690,7 +690,7 @@ int stage_work(const Machine *m,WorkTransfer *w) {
     w->cursor=m->cursor;
     w->mic=mic_slots;
     for(unsigned i=0;i<PCM_COUNT;i++) if (mic_slots&(1u<<i))
-        __builtin_memcpy(w->pcm[i],source_pcm[i],sizeof w->pcm[i]);
+        __builtin_memcpy(w->pcm[i],mic_pcm[i],sizeof w->pcm[i]);
     return 1;
 }
 int resume_work(Machine *m,const WorkTransfer *w) {
@@ -704,8 +704,7 @@ int resume_work(Machine *m,const WorkTransfer *w) {
     mic_slots=w->mic;
     for(unsigned i=0;i<PCM_COUNT;i++) {
         if (mic_slots&(1u<<i)) {
-            __builtin_memcpy(source_pcm[i],w->pcm[i],sizeof w->pcm[i]);
-            source_length[i]=PCM_POINTS;
+            __builtin_memcpy(mic_pcm[i],w->pcm[i],sizeof w->pcm[i]);
         }
         sample_render(i,&m->cuts[i],0);
     }

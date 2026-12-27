@@ -301,7 +301,7 @@ int audio_level(enum output route,unsigned level) {
 // A locally armed, fixed duration take. No USB start or input monitoring.
 // SAIF0 supplies clocks and sends zeroes. SAIF1 is the I2S slave input.
 // Keep the previous take intact if the stream stalls or has no AC signal.
-static int16_t capture_scratch[2][PCM_POINTS] __attribute__((section(".samples")));
+static int16_t capture_scratch[2][PCM_POINTS];
 int mic_capture(void) {
     enum { RX=0x80046000u, SRC=0x80040110u, DIG=0x8001c000u };
     if (active!=OFF || !start_codec(HP,0,1)) return CUT_FAIL;

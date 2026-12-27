@@ -17,5 +17,5 @@ def encode(name):
     Path(f'build/{name}.png').write_bytes(png+chunk(b'IDAT',zlib.compress(raw,9))+chunk(b'IEND',b''))
 for screen in ('demos','fine','beat','grid5','parts','pen','take','files','factory','sample','draw','prep','home','home-dirty','touch','alter','ghost','dual','bit-live','unit-one','keytest','boot','perf','perf-ready','perf-result','motion','mod','groove','trig','poly','route','chain','picker','chain-live','scene','screen','empty','song','end','ready','edit','order','outro','voice','voice-filt','voice5','wave','tones','pcm','fx','fx-stop','bits','take-confirm'):
     encode(screen)
-for screen in ('mic-armed','mic-ready'):
+for screen in ('mic-armed','mic-ready','new-song'):
     encode(screen)

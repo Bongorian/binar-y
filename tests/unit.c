@@ -73,6 +73,9 @@ static void live_test(void) {
     assert(!stage_input(&m,1ull<<P) && m.fx.send[0]==5);
     assert(!stage_input(&m,1ull<<S_OR_O) && m.fx.send[0]==4);
     assert(stage_touch(&m,139,127,1) && m.fx.enabled==1);
+    assert(!stage_input(&m,panel_key(&m,1ull<<SHIFT,1)) && m.fx.enabled==1);
+    assert(!stage_input(&m,panel_key(&m,1ull<<L,1)) && !m.fx.enabled);
+    assert(stage_touch(&m,139,127,1) && m.fx.enabled==1);
     assert(stage_touch(&m,180,127,1) && m.fx.send[0]==1);
     assert(stage_touch(&m,360,388,0) && m.fx.send[0]==8 && m.fx.send[7]==4);
     assert(stage_touch(&m,448,140,1) && m.fx.steps==1);
@@ -1366,7 +1369,7 @@ static void test_stage(void) {
                 assert(!stage_input(&m,1ull<<NEXT_TRACK) && m.fx.send[i]==5);
                 assert(!stage_input(&m,code[i+8]) && !m.fx.enabled);
                 assert(!stage_input(&m,code[i+8]) && m.fx.send[i]==5);
-                assert(!stage_input(&m,1ull<<SHIFT) && !m.fx.enabled);
+                assert(!stage_input(&m,1ull<<(m.column5?L:SHIFT)) && !m.fx.enabled);
                 assert(!stage_input(&m,1ull<<PREV_TRACK) && m.fx.send[i]==4);
             }
             unsigned inc[]={X,m.column5?V:model==4?B_OR_M:N,m.column5?N:model==4?FLIP:P,m.column5?FLIP:ERASE};
@@ -1946,6 +1949,33 @@ static void test_voice(void) {
     puts("VOICE: G/H coarse +-4 clamped, tempo held, SPACE opens MOD OK");
 }
 
+static void test_sample_sources(void) {
+    Machine m={.model=5,.column5=1};
+    machine_init(&m);
+    pcm_length[0]=4;
+    for (unsigned i=0;i<4;++i) pcm_data[0][i]=100*i;
+    source_init();
+    sample_open(&m,0);
+    m.sampler.take=1;
+    take_pcm[1]=923;
+    sample_key(&m,1ull<<ENTER,1);
+    assert(mic_slots==1 && (m.cuts[0].flags&MIC_CUT) && pcm_data[0][1]==923);
+    assert(source_pcm[0][1]==100 && source_length[0]==4);
+    sample_open(&m,0);
+    assert(sample_touch(&m,SAMPLE_SRC_X+5,SAMPLE_REC_Y+5,1) && !m.sampler.draft.flags);
+    sample_key(&m,1ull<<SYMBOL,0);
+    assert(pcm_length[0]==4 && pcm_data[0][1]==100);
+    sample_key(&m,1ull<<BACK,1);
+    assert(pcm_length[0]==PCM_POINTS && pcm_data[0][1]==923);
+    sample_open(&m,0);
+    sample_key(&m,1ull<<I,1);
+    sample_key(&m,1ull<<ENTER,1);
+    assert(!(m.cuts[0].flags&MIC_CUT) && pcm_data[0][1]==100 && mic_pcm[0][1]==923);
+    factory_kit();
+    source_init();
+    puts("SAMPLE: KIT and MIC keep separate originals, audition cancels and source changes commit OK");
+}
+
 static void test_voice_panel(void) {
     Machine m={.model=5,.column5=1,.sound_page=1};
     machine_init(&m);
@@ -2307,6 +2337,7 @@ int main(int argc,char **argv) {
     test_patterns();
     test_patches();
     test_voice();
+    test_sample_sources();
     test_voice_panel();
     test_voice_crush_cap();
     test_voice_studio_live();

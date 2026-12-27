@@ -105,6 +105,12 @@ int main(void) {
     rx=142*16; assert(sample(&spk,1)!=TAP_OUT); sample(&spk,0);
     rx=238*16; spk.playing=1;assert(sample(&spk,1)==TAP_OUT);sample(&spk,0);
     memset(&touch,0,sizeof touch);
+    Machine home={.model=5,.column5=1,.home=1};
+    rx=140*16; ry=128*16;
+    assert(sample(&home,1) && library.mode==LIB_NEW && !library.action);
+    sample(&home,0);
+    library_key(&home,K(BACK));
+    assert(home.home && !library.page);
     front_panel();
     // A brief open circuit during an XY gesture must not start a second drag.
     m=(Machine){.model=5,.column5=1,.playing=1};

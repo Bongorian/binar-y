@@ -71,11 +71,20 @@ static int sample(Machine *m,int down) {
     if (!edge && dist(x,touch.x)<2 && dist(y,touch.y)<2) return 0;
     touch.x=x; touch.y=y;
     if (m->diag_exit) return edge && y>=210?3:0;
+    if (m->home) {
+        unsigned px=(x*854)>>8,py=((255-y)*480)>>8;
+        if (library.page) return library_touch(m,px,py,edge);
+        if (edge && m->column5 && px>=HOME_NEW_X && px<HOME_NEW_X+NEW_SONG_W &&
+            py>=HOME_NEW_Y-21 && py<HOME_NEW_Y+7) {
+            library_new_from_home();
+            return 1;
+        }
+        return 0;
+    }
     if (edge && m->play.page!=TEST_VIEW && !library.page) {
         int hit=header_out_hit((x*854)>>8,((255-y)*480)>>8);
         if (hit) { origin=~0u; return hit; }
     }
-    if (m->home && library.page) return library_touch(m,(x*854)>>8,((255-y)*480)>>8,edge);
     if (m->sampler.open) return sample_touch(m,(x*854)>>8,((255-y)*480)>>8,edge);
     if (!m->play.page) return stage_touch(m,(x*854)>>8,((255-y)*480)>>8,edge);
     // Convert panel units to the painted controls. Touch-down on a mode
@@ -103,8 +112,8 @@ static int sample(Machine *m,int down) {
 int touch_poll(Machine *m,unsigned now) {
     unsigned page=m->play.page;
     int editor=m->wave_page || m->sound_page || m->motion_page || m->fx_page;
-    int surface=!page && (!m->home || library.page) && !m->route_page &&
-        (editor || (m->playing && m->studio!=1) || (!m->playing &&
+    int surface=!page && !m->route_page &&
+        (m->home?(m->column5 || library.page):editor || (m->playing && m->studio!=1) || (!m->playing &&
          (grid_touchable(m) || m->tone_pick || library.page || m->scene_pick || m->sampler.open ||
           (m->column5 && (m->flow.page || (m->song.mode && m->song.length && !m->bits))))));
     if (!m->diag_exit && !surface && page!=TEST_VIEW && page!=ALTER_VIEW && page!=TOUCH_VIEW && page!=BIT_VIEW && page!=GHOST_VIEW && page!=DUAL_VIEW) {

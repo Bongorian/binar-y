@@ -15,6 +15,10 @@ static char title_char(uint64_t key) {
     return 0;
 }
 
+void library_new_from_home(void) {
+    library=(Library){.page=FILES_VIEW,.mode=LIB_NEW,.home_new=1};
+}
+
 void library_key(Machine *m,uint64_t key) {
     Library *l=&library;
     if (!l->page || l->action || !key || (key&(key-1)) || m->playing) return;
@@ -22,7 +26,7 @@ void library_key(Machine *m,uint64_t key) {
     if (l->message==LIB_LOCKED) { if (key==BUTTON(BACK)) l->page=0; return; }
     l->message=LIB_OK;
     if (key==BUTTON(BACK) || key==BUTTON(HOME_KEY)) {
-        if (l->mode!=LIB_BROWSE) l->mode=LIB_BROWSE;
+        if (l->mode!=LIB_BROWSE && !l->home_new) l->mode=LIB_BROWSE;
         else l->page=0;
         return;
     }
@@ -107,6 +111,11 @@ int library_touch(Machine *m,unsigned x,unsigned y,int edge) {
             return 1;
         }
         return 0; // Destructive commands always require the physical Enter key.
+    }
+    if (l->page==FILES_VIEW && x>=LIB_NEW_X && x<LIB_NEW_X+NEW_SONG_W &&
+        y>=LIB_NEW_Y-21 && y<LIB_NEW_Y+7) {
+        library_key(m,BUTTON(C));
+        return 1;
     }
     if (x<LIB_X || x>=LIB_X+LIB_W) return 0;
     if (y>=LIB_TAB_Y && y<LIB_TAB_Y+LIB_TAB_H) {

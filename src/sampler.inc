@@ -44,6 +44,13 @@ static void sample_record(SampleEditor *s) {
     s->message=s->message==CUT_WAIT?CUT_IDLE:s->message==CUT_ARM?CUT_WAIT:CUT_ARM;
     s->drag=0;
 }
+static int sample_switch_source(SampleEditor *s) {
+    if (s->take || (s->draft.flags&DRAW_CUT) ||
+        (!(s->draft.flags&MIC_CUT) && !(mic_slots&(1u<<s->slot)))) return 0;
+    s->draft.flags^=MIC_CUT;
+    s->draft.start=s->draft.end=0;
+    return 1;
+}
 
 void sample_key(Machine *m,uint64_t k,int off) {
     SampleEditor *s=&m->sampler;
@@ -61,17 +68,17 @@ void sample_key(Machine *m,uint64_t k,int off) {
     if (k==(1ull<<BACK)) {
         sample_render(i,&m->cuts[i],0);
         s->open=0;
-    } else if (k==(1ull<<SYMBOL) || k==(1ull<<ENTER)) {
+    } else if (k==(1ull<<I)) sample_switch_source(s);
+    else if (k==(1ull<<SYMBOL) || k==(1ull<<ENTER)) {
         if (k==(1ull<<SYMBOL) && off) { s->message=CUT_HP; return; }
         sample_render(i,p,s->take);
         if (!pcm_length[i]) { s->message=CUT_EMPTY; return; }
         if (k==(1ull<<ENTER)) {
             if (s->take) {
-                __builtin_memcpy(source_pcm[i],take_pcm,sizeof take_pcm);
-                source_length[i]=PCM_POINTS;
+                __builtin_memcpy(mic_pcm[i],take_pcm,sizeof take_pcm);
                 mic_slots|=1u<<i;
+                p->flags|=MIC_CUT;
             }
-            if (mic_slots&(1u<<i)) p->flags|=MIC_CUT;
             m->cuts[i]=*p;
             m->history=0;
             m->changed=1;
@@ -118,6 +125,9 @@ int sample_touch(Machine *m,unsigned x,unsigned y,int edge) {
         else if (y>=SAMPLE_REC_Y && y<SAMPLE_REC_Y+SAMPLE_REC_H) {
             if (x>=SAMPLE_DRAW_X && x<SAMPLE_DRAW_X+SAMPLE_DRAW_W) draw_toggle(s);
             else if (x>=SAMPLE_REV_X && x<SAMPLE_REV_X+SAMPLE_REV_W) p->flags^=REVERSE_CUT;
+            else if (x>=SAMPLE_SRC_X && x<SAMPLE_SRC_X+SAMPLE_SRC_W) {
+                if (!sample_switch_source(s)) return 0;
+            }
             else return 0;
         } else if (y>=122 && y<317 && x>=27 && x<827) s->drag=1;
         else return 0;

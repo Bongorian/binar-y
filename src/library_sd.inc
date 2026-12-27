@@ -140,7 +140,6 @@ static void book_open(Machine *m,int blank) {
     m->model=model; m->column5=col;
     m->storage=state==SD_SAVED?SD_OK:state;
     m->changed=1;
-    mic_slots=0;
     for (unsigned i=0;i<8;i++) sample_render(i,&m->cuts[i],0);
     library.page=0;
 }

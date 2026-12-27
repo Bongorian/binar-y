@@ -11,8 +11,13 @@ extern uint32_t pcm_length[PCM_COUNT];
 extern int kit_error;
 enum { EXTRA=TONES+PCM_COUNT, VOW=EXTRA, BELL, RAZR, PING, WTAB, MODELS };
 enum { WAVES=8, WAVE_POINTS=32, WAVE_X=44, WAVE_DX=24, WAVE_Y=218 };
-static inline int is_pcm(unsigned tone) { return tone>=TONES && tone<EXTRA; }
-static inline unsigned max_crush(unsigned tone) { return tone< TONES?15:tone<EXTRA?7:3; }
+enum VoiceEngine { ENGINE_OSCILLATOR, ENGINE_SAMPLE, ENGINE_WAVETABLE };
+static inline enum VoiceEngine voice_engine(unsigned tone) {
+    if (tone==WTAB) return ENGINE_WAVETABLE;
+    return tone>=TONES && tone<EXTRA?ENGINE_SAMPLE:ENGINE_OSCILLATOR;
+}
+static inline int is_pcm(unsigned tone) { return voice_engine(tone)==ENGINE_SAMPLE; }
+static inline unsigned max_crush(unsigned tone) { return tone<TONES?15:is_pcm(tone)?7:3; }
 void factory_kit(void);
 extern int kit_factory;
 typedef struct {
@@ -65,6 +70,8 @@ enum field { MODEL, OCTAVE, GATE, DRIVE, CRUSH, VDECAY, VCOLOR, VTYPE, VCUT, VRE
 enum { VOICE_SIDE=427, VOICE_X=24, VOICE_W=381, VOICE_COL=199, VOICE_Y=213, VOICE_DY=37,
        VOICE_ROW_W=177, VOICE_SLIDER_X=8, VOICE_SLIDER_W=161,
        VOICE_PLOT_TOP=122, VOICE_PLOT_END=179, VOICE_MIC_X=565, VOICE_MIC_W=105 };
+enum { TONE_CURRENT, TONE_MAIN, TONE_STEP };
+enum { GRID_TONE_X=55, GRID_TONE_W=143, GRID_LOCK_X=61, GRID_LOCK_W=27, GRID_LOCK_Y=3, GRID_LOCK_H=22 };
 typedef struct {
     Entry row[SONG_ROWS];
     uint8_t length, loop, mode, pos, pass, ended;
@@ -196,15 +203,17 @@ enum { REVERSE_CUT=1, DRAW_CUT=2, HAS_POINTS=4, MIC_CUT=8 };
 enum { CUT_START, CUT_END, CUT_IN, CUT_OUT, CUT_GAIN, CUT_REVERSE, CUT_DRAW, CUT_FIELDS };
 enum { CUT_IDLE, CUT_ARM, CUT_RECORD, CUT_FAIL, CUT_TAKEN, CUT_EMPTY, CUT_MUTE, CUT_HP, CUT_SILENT, CUT_WAIT };
 enum { SAMPLE_REC_X=27, SAMPLE_REC_Y=76, SAMPLE_REC_W=126, SAMPLE_REC_H=32,
+       SAMPLE_SRC_X=168, SAMPLE_SRC_W=152,
        SAMPLE_REV_X=436, SAMPLE_REV_W=170, SAMPLE_DRAW_X=634, SAMPLE_DRAW_W=185 };
 typedef struct {
     SampleCut draft;
     unsigned slot,open,field,message,take,last,drag,revision;
 } SampleEditor;
 extern uint32_t source_length[PCM_COUNT];
-extern int16_t source_pcm[PCM_COUNT][PCM_POINTS],take_pcm[PCM_POINTS];
+extern int16_t source_pcm[PCM_COUNT][PCM_POINTS],mic_pcm[PCM_COUNT][PCM_POINTS],take_pcm[PCM_POINTS];
 extern unsigned mic_slots;
 void source_init(void);
+const int16_t *sample_source(unsigned slot,const SampleCut *cut,int take,unsigned *length);
 void sample_render(unsigned i,const SampleCut *p,int take);
 unsigned sample_point(const SampleCut *p,unsigned i);
 unsigned cut_length(const SampleEditor *s);
@@ -233,7 +242,7 @@ typedef struct {
     uint8_t scene_pick, tone_pick, home, column5;
     Scenes scenes;
     Routing routing;
-    uint8_t ports, route_page, motion_page, lane, learn, motion_tab, tone_choice;
+    uint8_t ports, route_page, motion_page, lane, learn, motion_tab, tone_choice, tone_target;
     Pattern bank[TRACKS][SLOTS];
     Voice voice[TRACKS];
     Playhead head[TRACKS];
@@ -281,7 +290,7 @@ static inline int macro_chord(uint64_t held) {
 }
 static inline int grid_touchable(const Machine *m) {
     return m->column5 && !m->playing && !m->song.mode && !m->studio && !m->home &&
-        !m->play.page && !m->sound_page && !m->motion_page && !m->route_page &&
+        !m->play.page && !m->sound_page && !m->motion_page && !m->route_page && !m->fx_page &&
         !m->tone_pick && !m->scene_pick && !m->sampler.open && !m->flow.page;
 }
 unsigned flow_refs(const Machine *,unsigned,unsigned);
@@ -378,7 +387,8 @@ void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned tick,
 // Stopped-only library. The sequencer snapshot never copies this structure.
 enum { FILES_VIEW=1, PATCH_VIEW, FACTORY_VIEW, DEMO_VIEW };
 enum { LIB_X=24, LIB_W=379, LIB_TAB_Y=76, LIB_TAB_H=28, LIB_TAB_DX=95,
-       LIB_LIST_Y=116, LIB_ROW_H=36, LIB_DEMO_H=72, LIB_CANCEL_X=240, LIB_CANCEL_W=130 };
+       LIB_LIST_Y=116, LIB_ROW_H=36, LIB_DEMO_H=72, LIB_CANCEL_X=240, LIB_CANCEL_W=130,
+       LIB_NEW_X=649, LIB_NEW_Y=417, HOME_NEW_X=453, HOME_NEW_Y=242, NEW_SONG_W=172 };
 enum { LIB_BROWSE, LIB_NAME, LIB_LOAD, LIB_NEW, LIB_REPLACE };
 enum { LIB_IDLE, LIB_SCAN, LIB_READ, LIB_WRITE, LIB_CLEAR };
 enum { LIB_OK, LIB_SAVED, LIB_EMPTY, LIB_ERROR, LIB_NOSD, LIB_LOCKED, LIB_PCM };
@@ -391,10 +401,11 @@ typedef struct {
     uint8_t page,index,mode,action,message,typed,patch_ready;
     char text[9];
     SongFile file[13]; // 0..7 writable, 8 reserved for patches, 9..12 read-only
-    uint8_t quick;
+    uint8_t quick, home_new;
     Preset user[8];
 } Library;
 extern Library library;
 extern const Preset factory_preset[8];
+void library_new_from_home(void);
 void library_key(Machine *m,uint64_t key);
 int library_touch(Machine *m,unsigned x,unsigned y,int edge);

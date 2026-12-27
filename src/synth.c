@@ -71,6 +71,17 @@ static unsigned decay_scale(unsigned decay,unsigned tick,unsigned total) {
     return fall[decay-1][progress];
 }
 
+static inline int table_point(Voice *v,uint32_t d) {
+    static const int8_t sine[WAVE_POINTS]={
+        0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25,
+        0,-25,-49,-71,-90,-106,-117,-125,-127,-125,-117,-106,-90,-71,-49,-25};
+    const int8_t *tab=v->wave?v->wave:sine;
+    v->phase+=d;
+    unsigned i=v->phase>>27,f=(v->phase>>11)&0xffff;
+    int a=tab[i],b=tab[(i+1)&(WAVE_POINTS-1)];
+    return (a+(((b-a)*(int)f)>>16))*16;
+}
+
 static inline __attribute__((always_inline))
 int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned tick,unsigned remaining) {
     int x;
@@ -106,19 +117,9 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         x=round_wave(v->phase)+(triangle(v->mod)>>1);
         level=8192+(v->sweep>>1);
         break;
-    case WTAB: {
-        // User wavetable: 32 points, linear interpolation, latched table.
-        // A NULL table (previews without a machine) falls back to sine.
-        static const int8_t sine[WAVE_POINTS]={
-            0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25,
-            0,-25,-49,-71,-90,-106,-117,-125,-127,-125,-117,-106,-90,-71,-49,-25};
-        const int8_t *tab=v->wave?v->wave:sine;
-        v->phase+=d;
-        unsigned i=v->phase>>27,f=(v->phase>>11)&0xffff;
-        int a=tab[i],b=tab[(i+1)&(WAVE_POINTS-1)];
-        x=(a+(((b-a)*(int)f)>>16))<<4;
+    case WTAB:
+        x=table_point(v,d);
         break;
-    }
     case BEND: {
         // Fast exponential pitch dive. Shift before multiplying to keep 32 bits.
         uint32_t bend=(d>>16)*v->sweep;
@@ -508,7 +509,7 @@ HOT_LOOP void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned
     Voice local=m->voice[track];
     Voice *v=&local;
     v->decay=p.decay;
-    if (p.tone==WTAB) v->wave=m->waves[p.color&(WAVES-1)];
+    if (voice_engine(p.tone)==ENGINE_WAVETABLE) v->wave=m->waves[p.color&(WAVES-1)];
     unsigned stride=2*m->bpm,clock=m->step*STEP_TICKS+h->origin+tick;
     unsigned end=h->gate_unit*gate_units(p);
     if (end>h->duration) end=h->duration;
@@ -566,6 +567,7 @@ void factory_kit(void) {
 #define SAMPLE_RAM
 #endif
 int16_t source_pcm[PCM_COUNT][PCM_POINTS] SAMPLE_RAM;
+int16_t mic_pcm[PCM_COUNT][PCM_POINTS] SAMPLE_RAM;
 int16_t take_pcm[PCM_POINTS] SAMPLE_RAM;
 uint32_t source_length[PCM_COUNT];
 unsigned mic_slots;
@@ -579,15 +581,27 @@ void source_init(void) {
 unsigned sample_point(const SampleCut *p,unsigned i) {
     return (p->points[(i&31)>>1]>>((i&1)*4))&15;
 }
+const int16_t *sample_source(unsigned slot,const SampleCut *cut,int take,unsigned *length) {
+    if (take) { *length=PCM_POINTS; return take_pcm; }
+    if (cut->flags&MIC_CUT) {
+        *length=mic_slots&(1u<<slot)?PCM_POINTS:0;
+        return mic_pcm[slot];
+    }
+    *length=source_length[slot];
+    return source_pcm[slot];
+}
 unsigned cut_length(const SampleEditor *s) {
-    return s->take || (s->draft.flags&DRAW_CUT)?PCM_POINTS:source_length[s->slot];
+    if (s->draft.flags&DRAW_CUT) return PCM_POINTS;
+    unsigned length;
+    sample_source(s->slot,&s->draft,s->take,&length);
+    return length;
 }
 void sample_render(unsigned i,const SampleCut *p,int take) {
-    const int16_t *src=take?take_pcm:source_pcm[i];
+    unsigned size;
+    const int16_t *src=sample_source(i,p,take,&size);
     int draw=p->flags&DRAW_CUT;
-    unsigned size=take||draw?PCM_POINTS:source_length[i];
+    if (draw) size=PCM_POINTS;
     unsigned end=p->end && p->end<size?p->end:size;
-    if (!take && !draw && (p->flags&MIC_CUT) && !(mic_slots&(1u<<i))) { pcm_length[i]=0; return; }
     unsigned n=end>p->start?end-p->start:0;
     unsigned a=p->attack*32,b=p->release*32;
     unsigned ga=a?32768/a:0,gb=b?32768/b:0;

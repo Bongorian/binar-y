@@ -1136,6 +1136,7 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                 dirty=1;
             }
             if (library.action) {
+                if (library.action==LIB_CLEAR && !monitor.usb && !m.midi) pause_output();
                 library_io(&m,sound==OFF && !monitor.usb);
                 clock=us();
                 dirty=1;

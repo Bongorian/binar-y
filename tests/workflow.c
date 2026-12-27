@@ -28,6 +28,17 @@ int main(void) {
     assert(stage_touch(&m,480,150,1) && m.tracks[0].slot==1 && current(&m)->note[0]);
     assert(!stage_touch(&m,480,150,0));
     assert(stage_touch(&m,48,100,1) && m.tracks[0].slot==0 && current(&m)->note[0]==3);
+    assert(stage_touch(&m,24+GRID_TONE_X+10,100,1) && m.tone_target==TONE_MAIN && m.tone_pick);
+    press(RIGHT);press(ENTER);
+    assert(current(&m)->live.tone==KICK && !current(&m)->locks && current(&m)->note[0]==3);
+    assert(stage_touch(&m,24+GRID_LOCK_X+4,133+GRID_LOCK_Y+4,1) && m.tone_target==TONE_STEP);
+    press(UP);press(ENTER);
+    assert(current(&m)->locks==1 && current(&m)->note[0]==3 &&
+           current(&m)->stored[0].tone!=KICK && current(&m)->live.tone==KICK);
+    undo();assert(!current(&m)->locks && current(&m)->note[0]==3);
+    press(KEY_T);assert(m.tone_pick && m.tone_target==TONE_STEP);
+    press(BACK);assert(!m.tone_pick && !current(&m)->locks);
+    press(RIGHT);press(KEY_T);assert(m.tone_pick && m.tone_target==TONE_MAIN && !current(&m)->note[1]);
     init();m.song.mode=0;current(&m)->motion.rhythm.length=5;
     press(N);press(KEY_B);
     assert(!m.bank[0][1].note[0] && m.bank[0][1].note[4]==3 && !m.bank[0][1].note[5]);

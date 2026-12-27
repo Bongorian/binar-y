@@ -323,16 +323,27 @@ static void cycle_tone(Patch *p,int delta,int wrap) {
 
 // The two rows of live pads double as direct oscillator selectors in the
 // editor. Consume every pad here, including those shared with HP controls.
+static Patch *tone_picker_patch(Machine *m) {
+    Pattern *p=current(m);
+    return m->tone_target==TONE_MAIN?&p->live:patch_at(p,m->cursor);
+}
+
+static void tone_open(Machine *m,unsigned target) {
+    m->notice=NORMAL;
+    m->tone_target=target;
+    m->tone_choice=tone_picker_patch(m)->tone;
+    m->tone_pick=1+(m->tone_choice>=TONES);
+}
+
 static unsigned pick_tone(Machine *m,uint64_t down) {
     m->notice=NORMAL;
     if (!m->tone_pick) {
-        m->tone_choice=patch_at(current(m),m->cursor)->tone;
-        m->tone_pick=1+(m->tone_choice>=TONES);
+        tone_open(m,TONE_CURRENT);
         return 0;
     }
     if (down==1ull<<SHIFT) {
         m->tone_pick=3-m->tone_pick;
-        unsigned saved=patch_at(current(m),m->cursor)->tone;
+        unsigned saved=tone_picker_patch(m)->tone;
         m->tone_choice=(saved>=TONES)==(m->tone_pick==2)?saved:m->tone_pick==2?TONES:0;
         return 0;
     }
@@ -365,10 +376,18 @@ static unsigned pick_tone(Machine *m,uint64_t down) {
         i=j;
         if (is_pcm(i) && !pcm_length[i-TONES]) { m->notice=NO_SAMPLE; return 0; }
         m->tone_pick=0;
-        Patch *p=patch_at(current(m),m->cursor);
-        if (p->tone==i) break;
+        Pattern *pat=current(m);
+        Patch *p=tone_picker_patch(m);
+        unsigned bit=1u<<m->cursor;
+        int lock=m->tone_target==TONE_STEP && pat->note[m->cursor] && !(pat->locks&bit);
+        if (!lock && p->tone==i) break;
         snapshot(&m->undo,m,m->track);
         m->history=m->changed=1;
+        if (lock) {
+            pat->locks|=bit;
+            p=&pat->stored[m->cursor];
+            *p=pat->live;
+        }
         set_tone(p,i);
         break;
     }
@@ -383,7 +402,7 @@ static void fx_input(Machine *m,uint64_t down) {
         m->changed=1;
         return;
     }
-    if (down==1u<<SHIFT) {
+    if (down==(1ull<<(m->column5?L:SHIFT))) {
         if (fx->enabled) m->changed=1;
         fx->enabled=0;
         return;
@@ -837,7 +856,7 @@ static int fx_touch(Machine *m,unsigned x,unsigned y,int edge) {
         if (y>=429 && y<475) {
             if (x>=700) m->fx_page=0;
             else if (x>=452 && x<678) fx_input(m,1u<<ENTER);
-            else if (x>=238 && x<428) fx_input(m,1u<<SHIFT);
+            else if (x>=238 && x<428) fx_input(m,1ull<<(m->column5?L:SHIFT));
             else return 0;
             return 1;
         }
@@ -1587,7 +1606,7 @@ void edit(Machine *m,unsigned pressed) {
     if (pressed==1u<<LISTEN && !m->song.mode) {
         if (m->playing) return;
         Pattern *p=current(m);
-        m->audition=*patch_at(p,m->cursor);
+        m->audition=m->tone_pick?*tone_picker_patch(m):*patch_at(p,m->cursor);
         if (m->tone_pick) set_tone(&m->audition,m->tone_choice);
         m->audition_note=p->note[m->cursor]?p->note[m->cursor]:1;
         m->audition_tick=0;
@@ -2243,7 +2262,8 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
     if (m->sampler.open) { sample_key(m,k,off); return 0; }
     if (m->column5 && !m->playing && !m->play.page && !m->home && !m->song.mode &&
         !m->motion_page && !m->route_page &&
-        ((m->tone_pick==2 || m->sound_page) && k==BUTTON(B_OR_M))) {
+        ((m->tone_pick==2 && m->tone_target==TONE_CURRENT) || (!m->tone_pick && m->sound_page)) &&
+        k==BUTTON(B_OR_M)) {
         unsigned tone=m->tone_pick?m->tone_choice:patch_at(current(m),m->cursor)->tone;
         sample_open(m,is_pcm(tone)?tone-TONES:0);
         return 0;
@@ -2305,6 +2325,7 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
         return 0;
     }
     if (m->home) {
+        if (m->column5 && k==BUTTON(C)) { library_new_from_home(); return 0; }
         if (k==BUTTON(UP) || k==BUTTON(SPACE_OR_DOWN)) {
             unsigned n=10;
             m->home=1+(m->home+(k==BUTTON(UP)?n-2:0))%n;
@@ -2385,6 +2406,10 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
             if (k==BUTTON(ERASE)) return BUTTON(D);
         }
         return k;
+    }
+    if (k==BUTTON(KEY_T) && grid_touchable(m)) {
+        tone_open(m,current(m)->note[m->cursor]?TONE_STEP:TONE_MAIN);
+        return 0;
     }
     if (k==BUTTON(KEY_T)) return BUTTON(ERASE);
     if (k==BUTTON(KEY_F)) return BUTTON(SHIFT);

@@ -11,7 +11,13 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
     if (first) box(0,0,854,480,NIGHT);
     if (rebuild || lastfield!=s->field) {
         box(0,62,854,60,NIGHT);
-        night_text(173,101,TEXT,draw?"DRAW 32":s->take?"MIC TAKE":(p.flags&MIC_CUT)?(mic_slots&(1u<<s->slot)?"MIC RAM":"MIC LOST"):kit_factory && !(mic_slots&(1u<<s->slot))?"FACTORY":"PCM",WHITE);
+        int source_switch=!draw && !s->take && ((p.flags&MIC_CUT) || (mic_slots&(1u<<s->slot)));
+        const char *name=draw?"DRAW 32":s->take?"MIC TAKE":p.flags&MIC_CUT?
+            (mic_slots&(1u<<s->slot)?"I MIC RAM":"I MIC LOST"):source_switch?"I KIT":kit_factory?"FACTORY":"KIT";
+        if (source_switch) {
+            box(SAMPLE_SRC_X,SAMPLE_REC_Y,SAMPLE_SRC_W,SAMPLE_REC_H,TRACK);
+            print(SAMPLE_SRC_X+(SAMPLE_SRC_W-width(MONO,name))/2,100,MONO,name,WHITE,TRACK);
+        } else night_text(173,101,TEXT,name,WHITE);
         if (!draw) {
             number(361,100,MONO,n*1000/22050,1,ASH,NIGHT);
             night_text(370,100,MONO,"MS",ASH);
@@ -28,7 +34,7 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
     nav(NAV_SAMPLE,"SAMPLE");
     night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,voices[TONES+s->slot],HOT);
     const char *msg[]={"","P / TAP TO REC","REC  1.49 S","MIC ERROR","TAKE READY","EMPTY","USB / MIDI OFF","OUTPUT OFF","NO SIGNAL","GET READY"};
-    const char *title=s->message?msg[s->message]:s->take || (mic_slots&(1u<<s->slot))?"MIC RAM":
+    const char *title=s->message?msg[s->message]:s->take?"MIC RAM":
         "EDIT";
     night_text(246,HEADER_BASE,SMALL,title,s->message?HOT:ASH);
     header_cluster(m,out,vol,fault);
@@ -50,12 +56,13 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
             old[i]=v;
         }
     } else {
-        const int16_t *src=s->take?take_pcm:source_pcm[s->slot];
+        unsigned source_size;
+        const int16_t *src=sample_source(s->slot,&p,s->take,&source_size);
         if (rebuild) {
             peak=0;
             for (unsigned i=0;i<400;i++) {
                 int a=0,b=0;
-                for (unsigned j=i*n/400;j<(i+1)*n/400;j++) {
+                for (unsigned j=i*source_size/400;j<(i+1)*source_size/400;j++) {
                     if (src[j]<a) a=src[j];
                     if (src[j]>b) b=src[j];
                 }
