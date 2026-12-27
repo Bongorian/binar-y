@@ -86,7 +86,7 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
     Workflow *w=&m->flow;
     unsigned t=m->track,i=m->cursor,slot=m->tracks[t].slot,n=current(m)->note[i];
     unsigned step=m->playing?m->step:16;
-    unsigned state=t|(slot<<3)|(i<<6)|(n<<10)|(m->playing<<14)|(out<<15)|(vol<<19)|(fault<<24);
+    unsigned state=t|(slot<<3)|(i<<6)|(n<<10)|(m->playing<<14)|((unsigned)(out+1)<<15)|(vol<<19)|(fault<<24);
     static unsigned tempo;
     static unsigned ruler;
     unsigned oct=patch_at(current(m),i)->octave;
@@ -106,7 +106,6 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
     }
     unsigned speed=m->bpm|(oct<<9);
     if (first || state!=last || speed!=tempo) {
-        char name[6];
         box(161,8,669,51,NIGHT);
         box(166,20,2,27,TRACK);
         night_text(193,43,MONO,"T",ASH);
@@ -119,11 +118,7 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
         } else night_text(390,44,TEXT,"--",ASH);
         if (m->playing) triangle_mark(504,22,12,HOT);
         else box(506,24,19,19,ASH);
-        number(619,49,LARGE,m->bpm,1,WHITE,NIGHT);
-        night_text(629,46,SMALL,"BPM",ASH);
-        box(696,20,1,32,TRACK);
-        const char *s=output_name(out,vol,fault,name);
-        night_text(830-width(TEXT,s),44,TEXT,s,out==FAULT?HOT:WHITE);
+        header_cluster(m,out,vol,fault);
         last=state; tempo=speed;
     }
     if (first || ruler!=step) {
@@ -257,7 +252,8 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
     } else if (draw) {
         static const char *const names[]={"NOTE","GATE","FILTER","MOD","CHANCE","RATCHET","SEND"};
         static const unsigned max[]={12,8,128,128,100,8,9};
-        unsigned lane=w->lane;
+        static unsigned send_state;
+        unsigned lane=w->lane,send=(m->fx.enabled>>m->track)&1;
         if (first || old_lane!=lane || old_fine!=w->fine) {
             night_text(196,44,TEXT,slots[m->tracks[m->track].slot],HOT);
             number(308,44,TEXT,m->track+1,1,WHITE,NIGHT);
@@ -270,12 +266,12 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
                 print(x+17-width(TEXT,key)/2,106,TEXT,key,j==lane?WHITE:NIGHT,j==lane?NIGHT:WHITE);
                 print(x+37,104,SMALL,j==PEN_REPEAT?"RATCH":j==PEN_CHANCE?"PROB":names[j],j==lane?NIGHT:ASH,bg);
             }
-            box(24,429,805,49,NIGHT);
-            guide_row(458,NIGHT,(GuidePair[]){{"SHIFT",w->fine?"DRAW":"FINE"},{"M","DETAIL"},{"HIST","UNDO"},{"BACK",w->beat?"BEAT":"GRID"}},4);
         }
-        if (lane==PEN_SEND) {
-            box(397,429,240,49,NIGHT);
-            guide(402,"ENT",m->fx.enabled&(1u<<m->track)?"SEND ON":"SEND OFF");
+        if (first || old_lane!=lane || old_fine!=w->fine || (lane==PEN_SEND && send!=send_state)) {
+            box(24,429,806,49,NIGHT);
+            guide_row(458,NIGHT,(GuidePair[]){{"SHIFT",w->fine?"DRAW":"FINE"},{"M","DETAIL"},
+                {"SH+BACK","UNDO"},{"BACK",w->beat?"BEAT":"GRID"},{"ENT",send?"SEND OFF":"SEND ON"}},lane==PEN_SEND?5:4);
+            send_state=send;
         }
         if (w->beat) {
             for (unsigned j=0;j<16;j++)
@@ -283,20 +279,19 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
             box(176,14,70,42,NIGHT);
             night_text(196,44,TEXT,slots[m->tracks[m->track].slot],HOT);
         }
-        box(353,14,477,44,NIGHT);
-        night_text(369,43,MONO,"STEP",ASH);
-        number(462,45,TEXT,m->cursor+1,2,WHITE,NIGHT);
-        night_text(516,43,MONO,w->fine?"FINE":names[lane],w->fine?HOT:ASH);
+        box(343,10,487,48,NIGHT);
+        night_text(351,43,MONO,"STEP",ASH);
+        number(437,45,TEXT,m->cursor+1,2,WHITE,NIGHT);
         unsigned v=pen_read(m,m->cursor);
         if (!v && (lane==PEN_SEND || lane==PEN_FILTER || lane==PEN_MOD))
-            night_text(721,45,TEXT,"AUTO",WHITE);
-        else if (!v && (lane==PEN_NOTE || lane==PEN_GATE)) night_text(721,45,TEXT,"REST",ASH);
+            night_text(463,45,MONO,"AUTO",WHITE);
+        else if (!v && (lane==PEN_NOTE || lane==PEN_GATE))
+            night_text(463,45,MONO,"REST",ASH);
         else if (v && lane==PEN_NOTE) {
-            const char *const scale[]={"","C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-            night_text(735,45,TEXT,scale[v],WHITE);
-            number(735+width(TEXT,scale[v])+16,45,TEXT,patch_at(current(m),m->cursor)->octave+2,1,WHITE,NIGHT);
-        }
-        else number(807,49,LARGE,lane==PEN_SEND?v-1:lane==PEN_FILTER || lane==PEN_MOD?v-1:v,3,WHITE,NIGHT);
+            night_text(463,45,TEXT,pitch[v],WHITE);
+            number(481+width(TEXT,pitch[v]),45,TEXT,patch_at(current(m),m->cursor)->octave+2,1,WHITE,NIGHT);
+        } else number(531,45,TEXT,lane==PEN_SEND || lane==PEN_FILTER || lane==PEN_MOD?v-1:v,3,WHITE,NIGHT);
+        header_cluster(m,out,vol,fault);
         for (unsigned i=0;i<16;i++) {
             unsigned n=pen_read(m,i);
             if (!first && old_fine==w->fine && old_lane==lane && values[i]==n && i!=old_pos && i!=m->cursor) continue;

@@ -21,7 +21,7 @@ sudo apt install build-essential gcc-arm-none-eabi binutils-arm-none-eabi \
   git curl ca-certificates python3 python3-dev python3-setuptools \
   bison flex libssl-dev libgnutls28-dev swig device-tree-compiler \
   dosfstools mtools bc python3-pyelftools python3-venv
-git clone --branch v1.0 https://github.com/Bongorian/binar-y.git
+git clone https://github.com/Bongorian/binar-y.git
 cd binar-y
 make
 make check
@@ -68,6 +68,17 @@ make release
 sync
 sudo cmp -n "$(stat -c %s binar-y-SD.img)" binar-y-SD.img /dev/sdX
 ```
+
+## FORMAT 16 への移行
+
+開発版の曲ファイルは FORMAT 16。FORMAT 15 のカードからは `BINAR-Y.BIN` と移行したい `SONG01.BIN`〜`SONG08.BIN` を PC にコピーしてから、各ファイルを別名に変換します。
+
+```sh
+mkdir -p converted
+python3 tools/migrate16.py old/BINAR-Y.BIN converted/BINAR-Y.BIN
+```
+
+公開版 v1.0 の FORMAT 14 は `migrate15.py` で FORMAT 15 にした後、`migrate16.py` を実行します。変換後のファイルは FORMAT 16 のイメージを書いた予備カードに配置します。元のカードと変換前のファイルはバックアップとして保管してください。
 
 ## 起動・終了
 

@@ -38,7 +38,8 @@ static int sample(Machine *m,int down) {
     static unsigned origin;
     unsigned surface=m->play.page | (m->fx_page<<4) | (m->studio<<5) |
         (m->tone_pick<<8) | (m->scene_pick<<10) | (m->sampler.open<<12) |
-        (library.page<<13) | (m->playing<<20) | (m->diag_exit<<21) | (m->flow.page<<22);
+        (library.page<<13) | (m->wave_page<<17) | (m->sound_page<<18) |
+        (m->motion_page<<19) | (m->playing<<20) | (m->diag_exit<<21) | (m->flow.page<<22);
     if (edge) origin=surface;
     else if (origin!=surface) { origin=~0u; return 0; }
     touch.rawx=rx; touch.rawy=ry;
@@ -70,7 +71,7 @@ static int sample(Machine *m,int down) {
     if (!edge && dist(x,touch.x)<2 && dist(y,touch.y)<2) return 0;
     touch.x=x; touch.y=y;
     if (m->diag_exit) return edge && y>=210?3:0;
-    if (edge && m->play.page!=TEST_VIEW) {
+    if (edge && m->play.page!=TEST_VIEW && !library.page) {
         int hit=header_out_hit((x*854)>>8,((255-y)*480)>>8);
         if (hit) { origin=~0u; return hit; }
     }
@@ -92,7 +93,7 @@ static int sample(Machine *m,int down) {
         x=scale(x,9,238,0); y=scale(y,60,195,0);
     } else if (s->page==ALTER_VIEW) {
         x=scale(x,7,249,0); y=scale(y,26,212,0);
-    } else if (s->page==BIT_VIEW || s->page==DUAL_VIEW) {
+    } else if (s->page==BIT_VIEW || s->page==GHOST_VIEW || s->page==DUAL_VIEW) {
         x=scale(x,7,249,0); y=scale(y,84,154,0);
     }
     return instrument_touch(m,x,y,1);
@@ -101,15 +102,12 @@ static int sample(Machine *m,int down) {
 // Foreground state machine. Never spin waiting for ADC completion.
 int touch_poll(Machine *m,unsigned now) {
     unsigned page=m->play.page;
-    // The touch surface set is the long-standing one: the ADC state
-    // machine only ever ran on these screens. (An attempt to widen it
-    // to HOME / VOICE / MOTION / ROUTE / WAVE coincided with a device
-    // freeze on 2026-12-27 and was reverted; the header output tap
-    // works on the screens in this set, the volume keys everywhere.)
-    int surface=!page && (!m->home || library.page) && !m->motion_page && !m->route_page &&
-        ((m->playing && m->studio!=1) || (!m->playing && (grid_touchable(m) || m->tone_pick || library.page || m->scene_pick || m->sampler.open ||
-             (m->column5 && (m->flow.page || (m->song.mode && m->song.length && !m->bits))))));
-    if (!m->diag_exit && !surface && page!=TEST_VIEW && page!=ALTER_VIEW && page!=TOUCH_VIEW && page!=BIT_VIEW && page!=DUAL_VIEW) {
+    int editor=m->wave_page || m->sound_page || m->motion_page || m->fx_page;
+    int surface=!page && (!m->home || library.page) && !m->route_page &&
+        (editor || (m->playing && m->studio!=1) || (!m->playing &&
+         (grid_touchable(m) || m->tone_pick || library.page || m->scene_pick || m->sampler.open ||
+          (m->column5 && (m->flow.page || (m->song.mode && m->song.length && !m->bits))))));
+    if (!m->diag_exit && !surface && page!=TEST_VIEW && page!=ALTER_VIEW && page!=TOUCH_VIEW && page!=BIT_VIEW && page!=GHOST_VIEW && page!=DUAL_VIEW) {
         if (state) close_touch();
         touch.down=0;
         return 0;
@@ -131,7 +129,7 @@ int touch_poll(Machine *m,unsigned now) {
         int down=REG(ADC+0x40)&1;
         // A resistive contact can briefly open during a glide. Require a
         // sustained release only on performance surfaces, never calibration.
-        if ((m->playing || grid_touchable(m) || m->flow.beat || m->flow.page==DRAW_VIEW) && touch.down && !down && page!=TEST_VIEW) {
+        if ((m->playing || grid_touchable(m) || m->flow.beat || m->wave_page || m->flow.page==DRAW_VIEW) && touch.down && !down && page!=TEST_VIEW) {
             if (!missing) { gap_start=now; missing=1; }
             if (now-gap_start<16000) { state=1; then=now; return 0; }
         }

@@ -178,7 +178,7 @@ static void header_cluster(const Machine *m,enum output out,unsigned vol,unsigne
     box(696,20,1,32,TRACK);
     char name[6];
     const char *s=output_name(out,vol,fault,name);
-    night_text(830-width(TEXT,s),44,TEXT,s,out==FAULT?HOT:WHITE);
+    night_text(830-width(TEXT,s),44,TEXT,s,out<=OFF?HOT:WHITE);
 }
 static const char *const scene_names[]={"","S1","S2","S3","S4","S5","S6","S7","S8"};
 static const char *const slots[]={"1A","1B","2A","2B","3A","3B","4A","4B"};
@@ -196,7 +196,8 @@ static void transport(const Machine *m,enum output out,unsigned vol,unsigned fau
         {"PREP", {0x08,0x0c,6,0xff,0xff,6,0x0c,8}}
     };
     const Song *s=&m->song;
-    unsigned page=m->studio==PREP?5:m->tone_pick?4:s->mode?(m->bits?3:2):m->sound_page?1:0;
+    int arrangement=s->mode && !m->studio;
+    unsigned page=m->studio==PREP?5:m->tone_pick?4:arrangement?(m->bits?3:2):m->sound_page?1:0;
     box(0,0,WIDTH,68,NIGHT);
     box(24,65,806,2,TRACK);
     for (unsigned y=0;y<8;y++)
@@ -204,7 +205,7 @@ static void transport(const Machine *m,enum output out,unsigned vol,unsigned fau
             if (titles[page].rows[y]&(128>>x))
                 box(24+x*4,18+y*4,page?4:6,page?4:6,(page?y==4:2*y+x/2==m->cursor)?WHITE:HOT);
     night_text(75,44,TEXT,titles[page].name,WHITE);
-    if (s->mode) {
+    if (arrangement) {
         number(201,44,TEXT,s->length?s->pos+1:0,2,WHITE,NIGHT);
         night_text(209,43,MONO,"/",PAST);
         number(254,44,TEXT,s->length,2,ASH,NIGHT);
@@ -297,14 +298,15 @@ static void fixed(const Machine *m) {
             guide_row(458,INK,(GuidePair[]){{"O","COPY"},{"-","LAUNCH"},{"BACK","LIVE"}},3);
         } else if (m->bits) {
             guide_row(458,INK,(GuidePair[]){{"L/R","BIT"},{"ENT","FLIP"},{"UP","CLONE"},{"BACK","LIST"}},4);
-        } else if (m->song.mode) {
-            guide_row(458,INK,(GuidePair[]){{"MY","PARTS"},{"LIST","SCENE"},{"ENT","PLAY ROW"}},3);
+        } else if (m->song.mode && !m->studio) {
+            guide_row(458,INK,(GuidePair[]){{"TOOL","PARTS"},{"HIST","SCENES"},{"ENT","PLAY ROW"}},3);
         } else if (m->sound_page) {
-            guide_row(458,INK,(GuidePair[]){{"L/R","FIELD"},{"E/R","SET"},{"G/H","COARSE"},{"I","FILL"},{"ENT","GRID"}},5);
+            guide_row(458,INK,(GuidePair[]){{"L/R","FIELD"},{"E/R","SET"},{"G/H","COARSE"},
+                {"EIWA","TONE"},{"BACK","EXIT"}},5);
         } else if (m->flow.linked) {
             guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"},{"BACK","PARTS"}},4);
         } else {
-            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"},{"F","VOICE"},{"SP","MOTION"}},5);
+            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"},{"EIWA","VOICE"},{"MY","MOTION"}},5);
         }
     } else print(24,458,MONO,help,WHITE,INK);
 }
@@ -382,14 +384,13 @@ static void grid_view(Machine *m,int first) {
 }
 
 // Private oscillator state. No samples from the plot reach the DMA buffers.
-static const int8_t *scope_wave_tab; // set by voice_view before scope_at
-static void scope_at(int x,unsigned side,const Pattern *pat,Patch p,unsigned note,unsigned pos,int cy,int amp) {
+static void scope_at(int x,unsigned side,const Pattern *pat,Patch p,unsigned note,unsigned pos,const int8_t *wave,int cy,int amp) {
     unsigned line=side?TRACK:LINE;
     for (int i=0;i<=8;++i) box(x+47*i,cy-amp-3,1,2*amp+6,line);
     for (int i=0;i<376;i+=6) box(x+i,cy,3,1,line);
     Voice v;
     voice_reset(&v);
-    if (p.tone==WTAB) v.wave=scope_wave_tab;
+    if (p.tone==WTAB) v.wave=wave;
     int prev=cy;
     for (int i=0;i<376;++i) {
         if (!(i&7)) service();
@@ -406,10 +407,6 @@ static void scope_at(int x,unsigned side,const Pattern *pat,Patch p,unsigned not
         box(x+i,top,2,bottom-top+2,side?AMBER:RED);
     }
 }
-static void scope(int x,unsigned side,const Pattern *pat,Patch p,unsigned note,unsigned pos) {
-    scope_at(x,side,pat,p,note,pos,183,37);
-}
-
 static void voice_view(Machine *m,int first) {
     static unsigned last[2];
     for (unsigned side=0;side<2;++side) {
@@ -424,9 +421,9 @@ static void voice_view(Machine *m,int first) {
         unsigned level=m->tracks[m->track].level;
         unsigned filt=pat->motion.filter|(mod_value(&pat->motion,0,pos)<<2)|(mod_value(&pat->motion,1,pos)<<9);
         unsigned ext=p.decay|(p.color<<4);
-        if (first || last[side]!=id || level!=last_level[side] || filt!=last_filt[side] || ext!=last_ext[side]) {
+        int refilt=filt!=last_filt[side], repatch=ext!=last_ext[side];
+        if (first || last[side]!=id || level!=last_level[side] || refilt || repatch) {
             last_ext[side]=ext;
-            int refilt=filt!=last_filt[side];
             last_level[side]=level;
             last_filt[side]=filt;
             box(x,79,381,59,bg);
@@ -435,7 +432,7 @@ static void voice_view(Machine *m,int first) {
             print(x+6,116,TEXT,slots[slot],active?INK:bg,active?HOT:fg);
             print(x+54,121,LARGE,voices[p.tone],fg,bg);
             if (active && m->field==MODEL) box(x+55,128,width(LARGE,voices[p.tone]),4,RED);
-            print(x+216,114,MONO,locked?"LOCK":"MAIN",dim,bg);
+            print(x+216,114,MONO,p.tone==WTAB && active?"ENT WAVE":locked?"LOCK":"MAIN",dim,bg);
             if (note) {
                 print(x+310,116,TEXT,pitch[note],fg,bg);
                 number(x+324+width(TEXT,pitch[note]),116,TEXT,p.octave+2,1,fg,bg);
@@ -443,15 +440,16 @@ static void voice_view(Machine *m,int first) {
             // No filter summary line here: the TYPE / CUT / RES rows below
             // carry the filter state directly, and a second readout only
             // crowded the header against the scope.
-            if (first || refilt || ((last[side]^id)&(0x1ffffu|(15u<<20)))) {
+            if (first || refilt || repatch || ((last[side]^id)&(0x1ffffu|(15u<<20)))) {
                 box(x,138,381,72,bg);
-                scope_wave_tab=p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL;
-                scope_at(x,side,pat,p,note,pos,172,28);
+                scope_at(x,side,pat,p,note,pos,p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL,172,28);
             }
-            const char *names[]={"OCT","GATE",shape(p.tone),"CRUSH","DECAY","COLOR","TYPE","CUT","RES","LEVEL"};
+            const char *names[]={"OCT","GATE",shape(p.tone),"CRUSH","DECAY",p.tone==WTAB?"TABLE":"COLOR",
+                "TYPE","CUT","RES","LEVEL"};
             unsigned levels[]={p.octave+1,gate_units(p),p.drive,p.crush,p.decay,p.color,
                 pat->motion.filter,mod_value(&pat->motion,0,pos),mod_value(&pat->motion,1,pos),level};
-            const int maximum[]={3,8,15,(int)max_crush(p.tone),15,15,3,128,128,16};
+            const int maximum[]={3,8,15,(int)max_crush(p.tone),15,p.tone==WTAB?WAVES:15,3,128,128,16};
+            if (p.tone==WTAB) levels[5]=(p.color&(WAVES-1))+1;
             for (unsigned j=0;j<10;++j) {
                 int y=218+18*j;
                 // LEVEL is shared by both sides, but the selection box
@@ -750,11 +748,10 @@ static void live_header(const Machine *m,enum output out,unsigned vol,unsigned f
     box(24,12,806,52,NIGHT);
     if (m->playing) triangle_mark(26,25,12,HOT);
     else box(26,26,22,22,HOT);
-    night_text(67,46,TEXT,m->song.mode?"SONG":"PATTERN",WHITE);
-    if (m->song.mode)
-        night_text(172,46,TEXT,m->song.loop?"LOOP":m->song.ended?"END":"ONCE",ASH);
+    night_text(67,46,TEXT,m->fx_page?"FX":"LIVE",WHITE);
+    night_text(147,44,MONO,m->song.mode?(m->song.ended?"END":m->song.loop?"SONG LOOP":"SONG ONCE"):"PATTERN",ASH);
     if (m->column5 && !m->song.mode && !m->fx_page)
-        night_text(188,45,MONO,"L PREP",ASH);
+        night_text(147,60,SMALL,"L PREP",ASH);
     if (m->flow.armed) {
         symbol(278,19,TAKE_VIEW);
         night_text(321,45,MONO,m->flow.full?"FULL":"TAKE",WHITE);
@@ -778,7 +775,7 @@ static void live_header(const Machine *m,enum output out,unsigned vol,unsigned f
         else if (m->song.mode && m->tracks[m->track].reverse_next)
             night_text(332,45,MONO,"FLIP",HOT);
         else if (m->column5 && !m->fx_page) {
-            night_text(336,32,MONO,"LIST",WHITE);
+            night_text(336,32,MONO,"HIST",WHITE);
             night_text(336,53,SMALL,"TAKE",ASH);
         }
     }
@@ -787,24 +784,18 @@ static void live_header(const Machine *m,enum output out,unsigned vol,unsigned f
         box(24,57,26,4,fault || w==3?ALARM:w==2?WARN:WHITE);
     }
     if (m->midi) box(595,57,82,4,m->midi==MIDI_LINK?WHITE:m->midi==MIDI_ERROR?HOT:TRACK);
-    number(525,51,LARGE,m->bpm,1,WHITE,NIGHT);
-    night_text(539,49,SMALL,"BPM",ASH);
     if (m->playing) {
         const Effects *fx=&m->fx;
         int active=!fx->bypass && (fx->drive || fx->comp || fx->enabled);
         unsigned bg=m->fx_page?HOT:TRACK,fg=m->fx_page?NIGHT:active?HOT:WHITE;
-        box(594,21,84,32,bg);
+        box(449,21,84,32,bg);
         for (int i=0;i<3;i++) {
             int y=31+(i==1?0:6);
-            box(604+6*i,y,3,48-y,fg);
+            box(459+6*i,y,3,48-y,fg);
         }
-        print(632,44,MONO,fx->bypass?"DRY":"FX",fg,bg);
+        print(487,44,MONO,fx->bypass?"DRY":"FX",fg,bg);
     }
-    char name[6];
-    const char *s=output_name(out,vol,fault,name);
-    int warn=out<=OFF || !vol;
-    if (m->column5) box(696,20,1,32,TRACK);
-    night_text(830-width(TEXT,s),44,TEXT,s,warn?HOT:WHITE);
+    header_cluster(m,out,vol,fault);
 }
 
 // Slots occupy 0..7, END/OFF use 8/9. Scene IDs start at 1.
@@ -883,7 +874,7 @@ static void live_fx(const Machine *m,int first) {
         if (m->column5) guide(24,"O/P","SEND LV");
         else night_text(24,458,MONO,m->model==5?"ENG/JPN AMOUNT":"PREV/NEXT AMOUNT",WHITE);
         guide(239,"SHIFT","SEND OFF");
-        guide(689,"BACK","LIVE");
+        guide(689,"BACK",m->playing?"LIVE":"EXIT");
     }
     if (first || last_bypass!=fx->bypass) {
         box(452,432,226,38,NIGHT);
@@ -1433,14 +1424,11 @@ static void route_view(const Machine *m,enum output out,unsigned vol,unsigned fa
     night_text(177,44,MONO,"USB HOST",ASH);
     const char *status=m->midi==MIDI_ERROR?"ERROR":links[m->ports];
     night_text(294,44,TEXT,status,m->ports?HOT:WHITE);
-    if (m->model==5) {
-        header_cluster(m,out,vol,fault);
-    } else {
-        const char *hint=m->midi?"PAGE UP  DISCONNECT":"PAGE UP  CONNECT";
-        night_text(830-width(MONO,hint),44,MONO,hint,ASH);
-    }
+    header_cluster(m,out,vol,fault);
     box(0,68,WIDTH,2,INK);
     box(489,70,365,350,NIGHT);
+    if (m->model==4)
+        night_text(515,111,MONO,m->midi?"PAGE UP   DISCONNECT":"PAGE UP   CONNECT",ASH);
     label(36,100,MONO,"KEY",DIM);
     label(119,100,MONO,"TRK",DIM);
     label(211,100,MONO,"INT",DIM);
@@ -1653,39 +1641,45 @@ void ui_keys(unsigned model,const uint8_t raw[7],const uint32_t sd[3],unsigned t
 // The cursor column is lit, its bar is HOT, and the value reads out below
 // the plot next to the bank chips. Geometry matches stage_touch.
 static void wave_view(Machine *m,enum output out,unsigned vol,unsigned fault,int first) {
-    static uint32_t last_key;
+    static int8_t last_wave[WAVE_POINTS];
+    static unsigned last_pos,last_no,last_bpm,last_sound;
     const int8_t *w=m->waves[m->wave_no];
-    uint32_t key=m->wave_no<<24|m->wave_pos<<16|(uint8_t)w[m->wave_pos];
-    for (unsigned i=0;i<WAVE_POINTS;++i) key=key*33+(uint8_t)w[i];
-    key=key*33+(uint32_t)(m->bpm*4+vol*8+out);
-    if (!first && key==last_key) return;
-    int redraw_plot=first || (key^last_key)&~0xffu;
-    last_key=key;
+    unsigned sound=(unsigned)(out+1)|(vol<<3)|(fault<<9);
+    int redraw_plot=first || m->wave_pos!=last_pos || m->wave_no!=last_no;
+    for (unsigned i=0;!redraw_plot && i<WAVE_POINTS;++i)
+        redraw_plot=w[i]!=last_wave[i];
     if (first) {
         box(0,0,WIDTH,HEIGHT,NIGHT);
-        box(0,0,WIDTH,68,NIGHT); nav(NAV_SAMPLE,"WAVE");
+        nav(NAV_SAMPLE,"WAVE");
         night_text(196,44,TEXT,"TABLE",ASH);
-        header_cluster(m,out,vol,fault);
-        box(0,65,WIDTH,2,TRACK);
-        box(0,422,WIDTH,58,NIGHT);
-        guide_row(458,NIGHT,(GuidePair[]){{"Z/X","POINT"},{"E/R","VALUE"},
-            {"G/H","COARSE"},{"U/D","WAVE"},{"I","SHAPE"},{"BACK","VOICE"}},6);
+        box(24,65,806,2,TRACK);
+        box(24,422,806,2,TRACK);
+        guide_row(458,NIGHT,(GuidePair[]){{"L/R","POINT"},{"E/R","VALUE"},
+            {"U/D","TABLE"},{"I","SHAPE"},{"ENT","USE"},{"BACK","EXIT"}},6);
     }
+    if (first || m->bpm!=last_bpm || sound!=last_sound) {
+        box(551,8,279,51,NIGHT);
+        header_cluster(m,out,vol,fault);
+        last_bpm=m->bpm;
+        last_sound=sound;
+    }
+    if (!redraw_plot) return;
+    last_pos=m->wave_pos;
+    last_no=m->wave_no;
+    __builtin_memcpy(last_wave,w,sizeof last_wave);
     // Wave number chip follows the bank selection.
     box(300,18,64,34,NIGHT);
     print(308,43,TEXT,"W",HOT,NIGHT);
     number(348,43,TEXT,m->wave_no+1,1,WHITE,NIGHT);
-    if (redraw_plot) {
-        box(24,80,806,276,NIGHT);
-        for (unsigned i=0;i<=4;++i) box(44,90+i*64,768,1,TRACK);
-        box(44,218,768,1,LINE);
-        for (unsigned i=0;i<WAVE_POINTS;++i) {
-            int x=44+24*i,v=w[i];
-            if ((int)i==m->wave_pos) box(x-5,84,22,268,TRACK);
-            int top=v>0?218-v:218,bottom=v>0?218:218-v;
-            if (bottom==top) bottom=top+1;
-            box(x,top,12,bottom-top,i==(unsigned)m->wave_pos?HOT:AMBER);
-        }
+    box(24,80,806,276,NIGHT);
+    for (unsigned i=0;i<=4;++i) box(WAVE_X,90+i*64,768,1,TRACK);
+    box(WAVE_X,WAVE_Y,768,1,LINE);
+    for (unsigned i=0;i<WAVE_POINTS;++i) {
+        int x=WAVE_X+WAVE_DX*i,v=w[i];
+        if ((int)i==m->wave_pos) box(x-5,84,22,268,TRACK);
+        int top=v>0?WAVE_Y-v:WAVE_Y,bottom=v>0?WAVE_Y:WAVE_Y-v;
+        if (bottom==top) bottom=top+1;
+        box(x,top,12,bottom-top,i==(unsigned)m->wave_pos?HOT:AMBER);
     }
     box(24,364,300,44,NIGHT);
     night_text(24,392,MONO,"POINT",ASH);
@@ -1727,10 +1721,11 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
     if (live->fx_page && !live->playing) {
         // The stopped FX editor borrows the stage prologue: background
         // and live header first, then the FX page itself.
-        if (page!=45) {
-            box(0,0,WIDTH,HEIGHT,NIGHT);
-            live_header(live,out,vol,fault);
-        }
+        static unsigned fx_header;
+        unsigned state=live->bpm|((out+1)<<8)|(vol<<11)|(fault<<16)|(live->track<<24);
+        if (page!=45) box(0,0,WIDTH,HEIGHT,NIGHT);
+        if (page!=45 || state!=fx_header) live_header(live,out,vol,fault);
+        fx_header=state;
         live_fx(live,page!=45);
         page=45;
         return;
@@ -1761,7 +1756,7 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
         }
         box(0,424,854,56,NIGHT);
         guide(24,"U/D","ITEM"); guide(176,"ENT","OPEN"); guide(318,"BACK","EXIT");
-        night_text(453,44,TEXT,live->changed?"UNSAVED":"WORK",live->changed?HOT:WHITE);
+        night_text(453,43,MONO,live->changed?"UNSAVED":"WORK",live->changed?HOT:WHITE);
         header_cluster(live,out,vol,fault);
 #ifndef UI_TEST
         uint32_t info[16];
@@ -1846,9 +1841,10 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
         return;
     }
     int stage=(m->playing && !m->studio) || (m->song.ended && out>OFF);
+    int arrangement=m->song.mode && !m->studio;
     unsigned mode=m->studio==PREP?41:stage?(m->fx_page?11:4+m->song.mode):m->tone_pick?8+m->tone_pick:m->scene_pick?(m->scene_pick==2?44:7):
-        m->song.mode && m->song.length && m->song.row[m->song.pos].scene?8:
-        m->song.mode?2+m->bits:m->sound_page?6:1;
+        arrangement && m->song.length && m->song.row[m->song.pos].scene?8:
+        arrangement?2+m->bits:m->sound_page?6:1;
     int first=page!=mode || (stage && ((last_header>>23)&1)!=m->song.ended);
     unsigned head=m->bpm|((out+1)<<9)|(vol<<12)|(fault<<18)|(m->song.ended<<23);
     static unsigned last_focus,last_scene;
@@ -1881,12 +1877,12 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
         static unsigned linked;
         if (first || linked!=m->flow.linked) fixed(m);
         linked=m->flow.linked;
-        if (refocus || m->song.mode || head!=last_header || pair!=last_slots)
+        if (refocus || arrangement || head!=last_header || pair!=last_slots)
             transport(m,out,vol,fault);
         last_slots=pair;
         if (first || state!=last_status) status(m);
         if (m->tone_pick) tone_picker(m,first);
-        else if (m->song.mode) song_view(m);
+        else if (arrangement) song_view(m);
         else if (m->sound_page) voice_view(m,first);
         else grid_view(m,first);
         last_status=state;

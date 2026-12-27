@@ -10,7 +10,7 @@ extern int16_t pcm_data[PCM_COUNT][PCM_POINTS];
 extern uint32_t pcm_length[PCM_COUNT];
 extern int kit_error;
 enum { EXTRA=TONES+PCM_COUNT, VOW=EXTRA, BELL, RAZR, PING, WTAB, MODELS };
-enum { WAVES=8, WAVE_POINTS=32 };
+enum { WAVES=8, WAVE_POINTS=32, WAVE_X=44, WAVE_DX=24, WAVE_Y=218 };
 static inline int is_pcm(unsigned tone) { return tone>=TONES && tone<EXTRA; }
 static inline unsigned max_crush(unsigned tone) { return tone< TONES?15:tone<EXTRA?7:3; }
 void factory_kit(void);
@@ -252,8 +252,8 @@ typedef struct {
 
 enum { TAP_OUT=4 };
 // The header output cluster (BPM divider at x=696, readout ending at
-// x=830) is a touch target on every screen: a tap there cycles the
-// output HP -> SPK -> OFF. See header_cluster in ui.c.
+// x=830) is a touch target on instrument pages that accept touch.
+// See header_cluster in ui.c.
 static inline int header_out_hit(unsigned x,unsigned y) {
     return x>=700 && y<62 ? TAP_OUT : 0;
 }
@@ -304,6 +304,7 @@ void instrument_audio(Machine *m,uint32_t *data,unsigned n);
 void instrument_reset(Machine *m);
 int touch_poll(Machine *m,unsigned now);
 int stage_touch(Machine *m,unsigned x,unsigned y,int edge);
+unsigned panel_origin(const Machine *m,uint64_t key);
 static inline unsigned tone_cell(unsigned bank,unsigned side,unsigned row) {
     if (bank==1) return side*8+row;
     if (row<4) return TONES+4*side+row;

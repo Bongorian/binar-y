@@ -64,20 +64,20 @@ def run(model, slow=False, library=False):
     keypad['8']=0x26 if model==4 else 0x11
     keypad['K']=0x42 if model==4 else 0x21
     keypad['G']=0x23 if model==4 else 0x24
+    chord_scans=0
     if wide:
-        # Route the same transport and monitor events through column 5.
-        keypad.update(V=0x45,P=0x66,MODE=0x05)
-        keypad[">"]=0x64
-        keypad["r"]=0x41
-        sequence=sequence.replace("C>C","CrC")
-        keypad["?"]=0x02  # Tools opens live FX
-        keypad["n"]=0x34
-        keypad["v"]=0x36
-        keypad["p"]=0x10
-        keypad["a"]=0x46
-        sequence=sequence.replace("@?@","@a@").replace("?A]Z#P!","?ApZ-n!v").replace("!@","!P")
-        keypad['8']=0x12
-        keypad['<']=0x65
+        # SH5 full matrix: visit the new origins with their physical keys.
+        sequence=(
+            'C>!e'           # Enter two notes and change the second pitch.
+            'F*I/'           # VOICE, SHIFT+H, octave, SHIFT+UP.
+            'F^U!>!dR!'      # Picker, PCM/WAVE, edit and assign a table.
+            'mSCTgH!.'       # MOD, SONG, insert row, PARTS, GRID, save from HOME.
+            'PV+....qFlb!'   # Output, play, volume, mute pad, live VOICE and FX.
+            'l~VP'           # Pad page, back to LIVE, stop and mute.
+        )
+        keypad.update(e=0x53,F=0x05,I=0x12,m=0x04,S=0x03,T=0x02,g=0x06,
+                      H=0x50,V=0x45,P=0x66,q=0x51,l=0x01,b=0x00,d=0x42)
+        keypad.update({'+':0x64,'>':0x41})
     keypad['@']=keypad['MODE']
     keypad['X'],keypad['Z']=(0x31,0x30) if model==4 else (0x62,0x61)
     if library:
@@ -111,8 +111,8 @@ def run(model, slow=False, library=False):
         song=extent(b'SONG01  BIN',Path('build/BINAR-Y.BIN').read_bytes())
         trace=extent(b'TRACE   BIN',Path('build/TRACE.BIN').read_bytes())
         card.allowed=song|trace
-        sequence='hPh<.XvAMp!!.~' if '--resume' in sys.argv else 'h<.XvAMp!!.'
-        keypad['<']=0x43
+        sequence='CPb.XvAMp!!.~' if '--resume' in sys.argv else 'Cb.XvAMp!!.'
+        keypad.update(b=0x00,v=0x36,p=0x10)
         release=0
     dma=Dma(cpu)
     now, frames, log = 0xffffe000, [], bytearray()
@@ -129,7 +129,7 @@ def run(model, slow=False, library=False):
     cpu.mem_write(lcd,struct.pack('<I',0xc0000000 if model==4 else 0x50021))
     reset=[]
     def read(uc,access,a,size,value,user):
-        nonlocal now, release
+        nonlocal now, release, chord_scans
         if a == timer:
             delta=3 if dma.run or (not library and len(frames)>=sequence.index("P")+1) else 25
             # Delay the full-screen repaint, then miss one DMA deadline
@@ -158,10 +158,23 @@ def run(model, slow=False, library=False):
             if key=='.':
                 uc.mem_write(a,bytes(4))
                 return
-            rc=keypad[key]
-            row,col=divmod(rc,16)
-            active=(reg(pin+0x740)&256 if col==6 else reg(pin+0x720)&(1<<(16+col)))
-            raw=(1<<(row+(row>=5))) if active else 0
+            if wide and key=='^':
+                # SHIFT alone is a tap, dispatched on a stable release.
+                chord_scans+=1
+                switches=(0x60,) if chord_scans<112 else ()
+            elif key in ('*','/'):
+                chord_scans+=1
+                # Deliberately press SHIFT well before H. H is also a
+                # LIVE pad, so it must be admitted only as a tempo chord.
+                switches=(0x60,0x23 if key=='*' else 0x33) if chord_scans>=112 else (0x60,)
+            else:
+                chord_scans=0
+                switches=(keypad[key],)
+            raw=0
+            for rc in switches:
+                row,col=divmod(rc,16)
+                active=(reg(pin+0x740)&256 if col==6 else reg(pin+0x720)&(1<<(16+col)))
+                if active: raw|=1<<(row+(row>=5))
             if not library and model==5 and len(frames)==1:raw|=0x5f  # C is on GPIO4_7
             uc.mem_write(a,struct.pack('<I',raw))
         elif a == lcd and reset:
@@ -239,7 +252,7 @@ def run(model, slow=False, library=False):
                 return
             if library:
                 if '--resume' in sys.argv:
-                    active=len(frames) in (3,4,len(sequence)+1)
+                    active=len(frames) in (3,len(sequence)+1)
                     assert bool(dma.run)==active,(len(frames),dma.run,log)
                     if active: assert codec.regs[0,0x20]==0xca and codec.regs[0,0x3e]==0x6f+6*8
                 else: assert not codec.trace
@@ -248,7 +261,7 @@ def run(model, slow=False, library=False):
             if len(frames)<=sequence.index("P")+1:
                 assert not codec.trace
             elif len(frames)<=len(sequence):
-                level=9 if len(frames)==sequence.index("V")+3 else 8
+                level=9 if (len(frames)>=sequence.index("+")+2 if wide else len(frames)==sequence.index("V")+3) else 8
                 assert codec.bank==0 and codec.regs[0,0x3e]==0x6f+6*level
                 assert codec.regs[0,0x20]==0xca and codec.regs[0,0x26]==4
                 assert codec.regs[1,0x82]==0x11 and codec.regs[2,4]==0x26
@@ -265,12 +278,13 @@ def run(model, slow=False, library=False):
     cpu.emu_start(base,base+(1<<20), count=500000000)
     if library:
         writes=[k for k in card.writes if k not in trace]
-        assert len(frames)==len(sequence)+1 and len(set(writes))==len(writes)==32
+        assert len(frames)==len(sequence)+1 and len(set(writes))==len(writes)==48
         assert set(writes)<=song
         assert card.sectors[writes[-1]+24][502:506]==b'VAMP'
-        print('SH5 ARM926: HOME, LEFT, X, VAMP, two ENTER presses, SONG01 only, codec idle during SD access OK')
+        output='output restored on exit' if '--resume' in sys.argv else 'muted output preserved'
+        print(f'SH5 ARM926: Brain English, SAVE AS VAMP, two ENTER presses, SONG01 only, {output} OK')
         return
-    assert f'SH{model}'.encode() in log and len(frames)==len(sequence)+1 and dma.nonzero, (log,len(frames),dma.nonzero)
+    assert f'SH{model}'.encode() in log and len(frames)==len(sequence)+1 and dma.nonzero, (log,len(frames),sequence[:len(frames)],dma.nonzero)
     if slow:
         assert len(submitted)==2
         print("Slow live paint, D4 auto-stop, HP retry OK")
@@ -281,10 +295,29 @@ def run(model, slow=False, library=False):
         assert splash[0][1]==Path("build/boot.rgb565").read_bytes()
         assert frames[0]==Path("build/ready.rgb565").read_bytes()
     if wide:assert len(strobes)>100
-    card.check()
-    assert b'bank saved' in log
     def region(f,x,y,w,h):
         return b"".join(f[2*(i*854+x):2*(i*854+x+w)] for i in range(y,y+h))
+    if wide:
+        bank=card.saved_header()
+        assert bank[10]==126 and bank[368]==1, (bank[10],bank[368])
+        assert b'bank saved' in log
+        def header(frame):
+            return region(frame,24,16,116,39)
+        for key,fixture in [('e','grid5'),('F','voice5'),('d','wave'),('T','parts'),('l','fx')]:
+            expected=Path(f'build/{fixture}.rgb565').read_bytes()
+            if key=='e':
+                # The GRID icon also contains the current step highlight.
+                assert region(frames[sequence.index(key)+1],75,16,60,43)==region(expected,75,16,60,43)
+            else:
+                assert header(frames[sequence.index(key)+1])==header(expected), key
+        for event in ('*','/'):
+            n=sequence.index(event)
+            assert header(frames[n])==header(frames[n+1])
+            assert region(frames[n],550,16,110,42)!=region(frames[n+1],550,16,110,42)
+        print(f'SH5 ARM926: origin navigation, isolated SHIFT chord, FORMAT 16 save, {dma.sent} DMA periods and mute OK')
+        return
+    card.check()
+    assert b'bank saved' in log
     assert region(frames[0],24,158,91,35)!=region(frames[1],24,158,91,35)
     assert region(frames[1],96,143,9,9)!=region(frames[2],96,143,9,9)
     for i,key in enumerate(sequence[:sequence.index('~')],1):
@@ -335,6 +368,8 @@ def run(model, slow=False, library=False):
     print(f'SH{model} ARM926: relocated DTB, UART, {sequence}, LCD, GPIO I2C, {dma.sent} DMA periods, dual mono and mute OK')
 if '--library' in sys.argv:
     run(5,library=True)
+elif len(sys.argv)>2:
+    run(int(sys.argv[2]))
 else:
     run(5,slow=True)
     for model in (4,5):

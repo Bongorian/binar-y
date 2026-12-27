@@ -81,10 +81,15 @@ class Card:
             struct.pack_into('<I',self.sectors[self.block],self.pos,v)
             self.advance()
 
-    def check(self):
+    def saved_header(self):
         assert self.writes==list(range(FILE+95,FILE+47,-1))
         data=self.sectors[FILE+48]
         assert zlib.crc32(data[:508])==int.from_bytes(data[508:],'little')
+        assert data[8]==16
+        return data
+
+    def check(self):
+        data=self.saved_header()
         assert list(data[368:374])==[2,1,4,255,4,253] and data[7]==16
         motion=self.sectors[FILE+56]
         assert motion[8]==16 and motion[16]==96 and motion[32]==65 and motion[64]==75

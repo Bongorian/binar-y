@@ -146,9 +146,9 @@ int main(void) {
     assert(!memcmp(&a.song,&b.song,sizeof a.song) && !b.playing);
     assert(b.scenes.used==255 && !memcmp(a.scenes.bank,b.scenes.bank,sizeof a.scenes.bank));
     assert(!b.scenes.pending && !b.scenes.armed && !b.scenes.current);
-    b.bpm=125;
+    b.bpm=126;
     save(&b);
-    assert(writes==2*BANK_SIDE && boot().bpm==125);
+    assert(writes==2*BANK_SIDE && boot().bpm==126);
     media[A0].data[66]^=0x80;
     b=boot();
     assert(b.storage==SD_RECOVER && b.bpm==195);

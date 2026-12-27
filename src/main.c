@@ -633,6 +633,8 @@ static void poll_stage(void) {
         uint64_t bad=rectangles(raw);
         rejected=(rejected|bad)&sampled_keys;
         unsigned down=pad_sample(&pads_live,pad_mask(sampled_keys),pad_mask(bad),t);
+        unsigned macro_pads=sampled_keys&(1ull<<SHIFT)?pad_mask((1ull<<G)|(1ull<<H)):0;
+        if (macro_pads) down&=~macro_pads;
         if (down && (!automatic || (automatic==AUTO_PLAY && mode>=12))) {
             stage_input(&m,pad_bits(down));
             unsigned delay=us()-t;
@@ -661,7 +663,7 @@ static void poll_stage(void) {
         }
         uint64_t physical=sampled_keys;
         for (unsigned i=0;i<8;i++) sampled_keys&=~(1ull<<scene_id[i]);
-        sampled_keys&=~(pad_bits(65535)|rejected);
+        sampled_keys&=~(pad_bits(65535&~macro_pads)|rejected);
         stage_hold.mask=(physical&~sampled_keys)|(stage_hold.mask&stage_hold.previous);
         stage_hold.previous=physical;
     }
@@ -743,6 +745,7 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
     unsigned last_pixel=0;
     unsigned count=0, last_step=0, last_move=0, last_scan=us(), last_draw=us()-40000;
     uint32_t clock=us(), fraction=0, raw_since=0, last_repeat=0;
+    int shift_pending=0;
     for (;;) {
         service();
         if (automatic && (automatic<AUTO_DONE || queued_test)) {
@@ -810,7 +813,8 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
             if (live_test() && !was_down && touch.down) ++live_contacts;
             if (action) dirty=1;
             if (action==TAP_OUT && !automatic) {
-                select_output(sound==HP?SPK:sound==SPK?OFF:HP);
+                enum output target=m.playing?(sound>OFF?OFF:preferred):sound==HP?SPK:sound==SPK?OFF:HP;
+                select_output(target);
                 clock=now=us();
             }
             if (action==2 && m.tone_pick && !m.playing &&
@@ -889,6 +893,13 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
             }
             if (count==3) {
                 uint64_t down=k & ~stable;
+                int shift_tap=0;
+                if (m.column5 && !monitor.page && !automatic && m.play.page!=TEST_VIEW) {
+                    const uint64_t shift=1ull<<SHIFT;
+                    if (k==shift && down==shift) { shift_pending=1; down=0; }
+                    else if (k&~shift) shift_pending=0;
+                    else if (!k && shift_pending) { down=shift; shift_pending=0; shift_tap=1; }
+                } else shift_pending=0;
                 if (m.play.page==TEST_VIEW && k!=stable) { touch.keys=k; dirty=1; }
                 if (m.play.pad) { instrument_release(&m,k); dirty=1; }
                 // A repeat is not a new key press: keep it out of the
@@ -896,6 +907,7 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                 if (automatic==AUTO_DONE && down && !repeated)
                     key_history[key_seq++%5]=down;
                 stable=k;
+                if (shift_tap) k=down;
                 if (down && m.storage!=SD_BUSY && monitor.message!=LOG_BUSY) {
                     // Ignore ambiguous matrix chords of three or more keys.
                     uint64_t rest=k & (k-1);
@@ -923,26 +935,24 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                             dirty=1;
                             continue;
                         }
-                        // SHIFT macro chords (tempo, undo) are handled by
-                        // panel_key itself; every other gate below only
-                        // ever sees single keys, so admit the chords here
-                        // or they would be discarded as ambiguous input.
-                        // The test is on the HELD mask k: down is an edge
-                        // mask, and a natural chord press edges SHIFT and
-                        // the second key in separate scans, so down never
-                        // contains both bits. down itself only has to be
-                        // nonzero (this scan brought a new edge).
-                        if (!monitor.page && m.column5 && down && macro_chord(k)) {
-                            down=k=panel_key(&m,k,sound<=OFF);
+                        if (!monitor.page && m.column5 && macro_chord(k)) {
+                            panel_key(&m,k,sound<=OFF);
+                            dirty=1;
+                            continue;
+                        }
+                        if (!monitor.page && model==5 && down==k &&
+                            (k==1ull<<MINUS5 || k==1ull<<TEMPO_INC) && m.play.page!=TEST_VIEW) {
+                            output_key(1u<<(k==1ull<<MINUS5?Q:W));
+                            clock=us();
                             dirty=1;
                             continue;
                         }
                         // Check the physical key before panel_key can open a menu.
                         if (!monitor.page && m.column5 && m.song.ended && sound>OFF && !m.flow.page &&
-                            down!=1ull<<SPACE5 && down!=1ull<<LISTEN &&
+                            !panel_origin(&m,down) && down!=1ull<<SPACE5 && down!=1ull<<LISTEN &&
                             down!=1ull<<MINUS5 && down!=1ull<<TEMPO_INC) continue;
                         int output_menu=m.home && down==1ull<<ENTER;
-                        if (!monitor.page && m.home && m.column5 && (library.page ||
+                        if (!monitor.page && m.home && m.column5 && !panel_origin(&m,down) && (library.page ||
                             down==1ull<<LEFT || down==1ull<<RIGHT || down==1ull<<X ||
                             down==1ull<<D || down==1ull<<LISTEN)) {
                             if (down!=k || (k&(k-1))) continue;
@@ -987,7 +997,9 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                             } else {
                                 if (m.sampler.open && down==1ull<<P && m.sampler.message==CUT_ARM &&
                                     !m.midi && !monitor.usb) pause_output();
-                                down=k=panel_key(&m,down,sound<=OFF);
+                                if (panel_origin(&m,down)==1 && !m.midi && !monitor.usb)
+                                    pause_output();
+                                down=k=panel_key(&m,down,sound<=OFF && !monitor.usb);
                                 dirty=1;
                                 if (!down) continue;
                                 if (down==1ull<<VOL_DOWN || down==1ull<<VOL_UP) {

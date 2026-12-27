@@ -41,12 +41,17 @@ int main(int argc,char **argv) {
     assert(f && fread(disk,1,sizeof disk,f)==sizeof disk); fclose(f);
     machine_init(&m); storage_load(&m); m.model=5; m.column5=1;
     scan_files();
+    Machine factory={0};
+    machine_init(&factory);
+    if (!m.song.length) assert(!memcmp(m.waves,factory.waves,sizeof m.waves));
     for(unsigned i=0;i<8;i++)assert(library.file[i].ready && !library.file[i].name[0]);
     const char *titles[]={"PRESS","RIVET","BREACH","SPLIT"};
     for(unsigned i=0;i<4;i++) {
         scan_files();key(LEFT);assert(library.page==DEMO_VIEW);
         assert(library_touch(&m,62,98+i*80,1) && library.index==i);
         assert(!strcmp(library.file[9+i].name,titles[i]));
+        Sector *demo=songs[9+i];
+        assert(complete(demo,0) && complete(demo+BANK_SIDE,1));
         key(X);assert(!library.mode);
         library.action=LIB_WRITE;library_io(&m,1);assert(!writes && library.message==LIB_LOCKED);
         scan_files();key(LEFT);library.index=i;key(ENTER);key(ENTER);library_io(&m,1);
@@ -84,13 +89,15 @@ int main(int argc,char **argv) {
     scan_files(); key(LEFT); key(LEFT); key(ENTER);
     assert(!m.home && current(&m)->live.tone==KICK);
     scan_files(); key(RIGHT); allowed=8;
+    current(&m)->live.decay=11;
+    current(&m)->live.color=3;
     save();
     assert(library.message==LIB_SAVED && writes==97);
     scan_files(); key(RIGHT);
     assert(!strcmp(library.user[0].name,"VBMP"));
     current(&m)->live.tone=SYNC;
     key(ENTER);
-    assert(current(&m)->live.tone==KICK);
+    assert(current(&m)->live.tone==KICK && current(&m)->live.decay==11 && current(&m)->live.color==3);
     scan_files(); key(RIGHT);
     library.action=LIB_WRITE; m.playing=1;
     library_io(&m,1); assert(writes==97 && library.message==LIB_LOCKED);

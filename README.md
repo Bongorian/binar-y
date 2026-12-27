@@ -23,7 +23,7 @@
 
 ## 🚀 はじめる
 
-**[最新版をダウンロード](https://github.com/Bongorian/binar-y/releases/latest)** · [機種ごとの対応範囲](docs/build.md#対象機種) · [操作マニュアル](docs/manual.md)
+**[公開版 v1.0 をダウンロード](https://github.com/Bongorian/binar-y/releases/latest)** · [機種ごとの対応範囲](docs/build.md#対象機種) · [操作マニュアル](docs/manual.md)
 
 microSDHC カードと、イメージを書き込むための PC が必要です。配布 ZIP には 2 種類のイメージと、それぞれの SHA-256 が入っています。
 
@@ -36,6 +36,8 @@ microSDHC カードと、イメージを書き込むための PC が必要です
 2. Brain で **ホーム → アクセサリー → 追加コンテンツ → 追加アプリ・動画 → カード → binar-y** を起動します。
 3. PW-SH5 では **調べる → D** で [デモ](docs/demos.md) を開き、上下で選んで **決定を 2 回** 押します。デモ版の SET は起動直後から再生できます。曲を選び直すと RAM の作業曲が置き換わります。
 4. 起動時は消音です。ヘッドホンを耳から外し、停止中の画面右上で **HP** を選んで音量を下げ、**スペース** で再生します。もう一度押すと停止します。
+
+開発版の PW-SH5 では上段の7キーから LIBRARY、GRID、VOICE、MOTION、SONG、PARTS、LIVE / FX を開けます。[開発版のキー表](docs/manual.md#上段7キー) · [公開版 v1.0 の操作手順](https://github.com/Bongorian/binar-y/blob/v1.0/docs/manual.md)
 
 ## 🎛️ 機能
 

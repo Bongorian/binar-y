@@ -11,7 +11,7 @@ build/TRACE.BIN: tools/trace.py | build
 	python3 -c "from tools.trace import create; from pathlib import Path; Path('$@').write_bytes(create())"
 build/PERF.BIN: tests/blank_perf.py | build
 	python3 $<
-build/BINAR-Y.BIN: tests/blank.py | build
+build/BINAR-Y.BIN: tests/blank.py tools/migrate16.py | build
 	python3 tests/blank.py
 build:
 	mkdir -p build

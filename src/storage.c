@@ -257,7 +257,7 @@ static int valid(const Sector *s,unsigned side) {
     if (side%BANK_SIDE>=3*TRACKS) return valid_rhythm(b);
     if (side%BANK_SIDE>=TRACKS) return valid_motion(b);
     if (!valid_bus(b+4) || (b[7]&96)==96 || b[10]<50 || b[10]>200 ||
-        b[10]%5 || (b[11]>>3)>16) return 0;
+        (b[11]>>3)>16) return 0;
     if (b[2]&(1u<<(side%TRACKS))) {
         if (!valid_bus(b+SCENE)) return 0;
     } else for (unsigned i=SCENE;i<508;++i) if (b[i]) return 0;

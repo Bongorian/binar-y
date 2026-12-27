@@ -82,7 +82,7 @@ static void live_test(void) {
     assert(stage_touch(&m,739,288,1) && m.fx.drive==8);
     assert(stage_touch(&m,590,364,1) && m.fx.comp==4);
     assert(stage_touch(&m,511,452,1) && m.fx.bypass);
-    assert(stage_touch(&m,612,33,1) && !m.fx_page);
+    assert(stage_touch(&m,487,33,1) && !m.fx_page);
     assert(!stage_touch(&m,600,445,0) && m.scenes.pending==8);
     edit(&m,1u<<V);
     edit(&m,1u<<SYMBOL);
@@ -336,7 +336,20 @@ static void test_wave_model(void) {
     long sum=0;
     for (unsigned tick=0;tick<60000;tick+=240) sum+=synth(&v,&q,5,tick);
     assert(sum==0);
-    puts("WAVE: factory bank, table playback and silent table OK");
+    m.wave_page=1;
+    m.wave_no=2;
+    memset(m.waves[2],0,sizeof m.waves[2]);
+    stage_input(&m,1ull<<SYMBOL);
+    uint32_t audio[128];
+    render(&m,audio,sizeof audio/sizeof *audio);
+    for (unsigned i=0;i<sizeof audio/sizeof *audio;++i) assert(!audio[i]);
+    m.wave_no=0;
+    stage_input(&m,1ull<<SYMBOL);
+    render(&m,audio,sizeof audio/sizeof *audio);
+    unsigned nonzero=0;
+    for (unsigned i=0;i<sizeof audio/sizeof *audio;++i) nonzero|=audio[i];
+    assert(nonzero);
+    puts("WAVE: factory bank, table playback, audition and silent table OK");
 }
 
 static void test_drive(void) {
@@ -2055,7 +2068,7 @@ static void test_origins(void) {
     m.motion_page=1; m.motion_tab=3;
     assert(!panel_key(&m,1ull<<NEXT_TRACK,0) && !m.motion_page && !m.song.mode);
     assert(!panel_key(&m,1ull<<EIWA,0) && m.sound_page);
-    assert(!panel_key(&m,1ull<<MUTE_TRACK,0) && m.motion_page && !m.motion_tab && !m.sound_page);
+    assert(!panel_key(&m,1ull<<MUTE_TRACK,0) && m.motion_page && m.motion_tab==MOTION_MOD && !m.sound_page);
     assert(!panel_key(&m,1ull<<TEMPO_DEC,0) && m.song.mode && !m.motion_page);
     assert(!panel_key(&m,1ull<<TOOLS_KEY,0) && m.flow.page==PARTS_VIEW);
     assert(!panel_key(&m,1ull<<PREV_TRACK,0) && library.page && m.home && !m.flow.page);
@@ -2083,6 +2096,13 @@ static void test_origins(void) {
     // GRID origin during song playback enters the song studio.
     m.song.mode=1;
     assert(!panel_key(&m,1ull<<NEXT_TRACK,0) && m.studio && !m.sound_page);
+    assert(!panel_key(&m,1ull<<EIWA,0) && m.song.mode && m.studio && m.sound_page);
+    assert(!panel_key(&m,1ull<<TOOLS_KEY,0) && !m.flow.page && m.playing && m.song.mode);
+    assert(!panel_key(&m,1ull<<LIST_KEY,0) && m.fx_page && !m.studio && !m.sound_page && m.playing);
+    assert(!panel_key(&m,1ull<<TEMPO_DEC,0) && !m.fx_page && m.playing && m.song.mode);
+    assert(!panel_key(&m,1ull<<TEMPO_DEC,0) && m.flow.armed);
+    m.playing=m.flow.armed=0;
+    assert(!panel_key(&m,1ull<<EIWA,0) && m.sound_page && !m.song.mode);
     puts("ORIGINS: seven top-row families, FX cycle, song studio OK");
 }
 
@@ -2092,8 +2112,9 @@ static void test_wave_editor(void) {
     m.model=5; m.column5=1;
     m.bank[0][0].live.tone=WTAB;
     m.bank[0][0].live.color=3;
+    Patch *p=&m.bank[0][0].live;
     m.sound_page=1;
-    edit(&m,1u<<ENTER);
+    assert(!panel_key(&m,1ull<<ENTER,1));
     assert(m.wave_page && m.wave_no==3 && !m.wave_pos);
     // Cursor walks with wrap; values edit with fine and coarse steps.
     assert(!stage_input(&m,1ull<<X) && m.wave_pos==1);
@@ -2104,14 +2125,20 @@ static void test_wave_editor(void) {
     assert(!stage_input(&m,1ull<<H) && m.waves[3][1]==127);
     assert(!stage_input(&m,1ull<<G) && m.waves[3][1]==111);
     // Touch paints a point: column 5, value +50.
-    assert(stage_touch(&m,44+24*5+6,218-50,1) && m.wave_pos==5 && m.waves[3][5]==50);
+    assert(stage_touch(&m,WAVE_X+WAVE_DX*5+6,WAVE_Y-50,1) && m.wave_pos==5 && m.waves[3][5]==50);
+    assert(!stage_touch(&m,WAVE_X-1,WAVE_Y,1) && m.wave_pos==5);
+    assert(!stage_touch(&m,WAVE_X+WAVE_DX*WAVE_POINTS,WAVE_Y,1) && m.wave_pos==5);
+    assert(stage_touch(&m,WAVE_X+WAVE_DX*WAVE_POINTS-1,WAVE_Y,1) && m.wave_pos==WAVE_POINTS-1);
     // I fills the next factory shape; ERASE zeroes; U/D switch the slot.
     m.waves[3][0]=1;
     assert(!stage_input(&m,1ull<<I) && m.waves[3][8]==127); // sine
     assert(!stage_input(&m,1ull<<ERASE) && !m.waves[3][8]);
-    assert(!stage_input(&m,1ull<<SPACE_OR_DOWN) && m.wave_no==4);
-    assert(!stage_input(&m,1ull<<UP) && m.wave_no==3);
-    assert(!stage_input(&m,1ull<<BACK) && !m.wave_page);
+    assert(!panel_key(&m,1ull<<SPACE_OR_DOWN,0) && m.wave_no==4);
+    assert(!panel_key(&m,1ull<<UP,0) && m.wave_no==3);
+    assert(stage_touch(&m,356+58*6+12,380,1) && m.wave_no==6);
+    assert(!panel_key(&m,1ull<<ENTER,0) && !m.wave_page && p->color==6);
+    edit(&m,1u<<ENTER);
+    assert(!panel_key(&m,1ull<<BACK,0) && !m.wave_page && p->color==6);
     // COLOR on a WAVE patch is the wave selector and clamps to the bank.
     m.sound_page=1; m.field=VCOLOR;
     m.bank[0][0].live.color=7;

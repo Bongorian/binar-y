@@ -33,7 +33,7 @@ static int presets_valid(const Sector *s,unsigned side) {
     for (unsigned i=0;i<8;i++) {
         const uint8_t *r=p+16+16*i;
         if (!title_valid(r) || r[8]>=MODELS || r[9]>2 || r[10]>15 ||
-            r[11]>max_crush(r[8]) || r[12]>7) return 0;
+            r[11]>max_crush(r[8]) || r[12]>7 || r[13]>15 || r[14]>15) return 0;
     }
     return 1;
 }
@@ -51,7 +51,7 @@ static void book_index(unsigned i) {
         for (int j=0;j<8;j++) {
             const uint8_t *r=s->data+16+16*j;
             __builtin_memcpy(library.user[j].name,r,8);
-            __builtin_memcpy(&library.user[j].patch,r+8,5);
+            __builtin_memcpy(&library.user[j].patch,r+8,sizeof library.user[j].patch);
         }
         library.patch_ready=1;
         return;
@@ -103,7 +103,8 @@ static int book_write(Machine *m,unsigned i) {
         p->words[3]=seq;
         uint8_t *r=p->data+16+slot*16;
         __builtin_memcpy(r,library.text,8);
-        __builtin_memcpy(r+8,patch_at(current(m),m->cursor),5);
+        const Patch *patch=patch_at(current(m),m->cursor);
+        __builtin_memcpy(r+8,patch,sizeof *patch);
         p->words[127]=checksum(p->data);
         if (!presets_valid(p,side)) return 0;
     } else {

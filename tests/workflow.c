@@ -132,7 +132,7 @@ int main(void) {
     assert(m.flow.run[0].bars==3 && m.flow.run[1].scene==2);
     press(A);
     assert(m.song.length==4 && m.song.pos==2 && m.song.row[3].scene==2);
-    press(TEMPO_DEC);assert(m.song.length==2);
+    undo();assert(m.song.length==2);
     init();
     press(SPACE5);press(TEMPO_DEC);render(&m,0,88200*2);press(SPACE5);press(BACK);
     assert(!m.flow.page && m.song.length==2);

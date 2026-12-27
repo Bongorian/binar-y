@@ -83,7 +83,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
         night_text(454,115,TEXT,voices[p.tone],WHITE);
         night_text(624,114,MONO,*name?"PRESET":"CURRENT TONE",ASH);
         static const Pattern plain; // Presets preview dry: no pattern filter.
-        scope(452,1,&plain,p,1,0);
+        scope_at(452,1,&plain,p,1,0,p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL,183,37);
         const char *field[]={"OCT","DRIVE","CRUSH","GATE"};
         unsigned value[]={p.octave+2,p.drive,p.crush,gate_units(p)};
         for (int j=0;j<4;j++) {
