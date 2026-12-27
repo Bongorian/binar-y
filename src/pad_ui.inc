@@ -1,17 +1,18 @@
-static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
+static void pad_view(Machine *m,int first,enum output out,unsigned vol,unsigned fault) {
     static const char *const views[]={"","TOUCH","ALTER","BIT","GHOST","DUAL","KEY TEST"};
     static const char *const effects[]={"MORPH","FILTER","DAMAGE","ECHO","REPEAT","GATE","DRONE","SPACE","DUAL"};
     static const char *const ops[]={"NOT","XOR","AND","OR","SHIFT L","SHIFT R","ROT L","ROT R","REVERSE"};
     static const char *const generator[]={"LESS","MORE","MOVE","FILL","MUTATE","DESTROY"};
     static const char *const pads_text[]={"1/4","1/8","1/16","1/32","GATE","CRUSH","REV","FREEZE","BRAKE","HALF","DOUBLE","BREAK"};
     Surface s=m->play;
-    unsigned view=s.page,step=m->step,t=m->track;
+    unsigned view=s.page,step=m->step;
     static unsigned prev_x,prev_y,mode,oldpad;
     int redraw=first || mode!=s.mode;
     mode=s.mode;
     // During BIT playback and draft auditions only the transport moves.
     static unsigned oldmask,oldop,oldplay,oldout;
-    unsigned state=out+1+(vol<<4)+(monitor.warning<<12);
+    unsigned state=out+1+(vol<<4)+(monitor.warning<<12)+(m->bpm<<16)+
+        (m->track<<24)+(header_track_state(m,m->track)<<27)+(fault<<29);
     if (!first && view>=BIT_VIEW && m->playing && oldplay && s.op==oldop &&
         oldout==state && oldmask==s.mask) {
         box(24,467,806,4,TRACK);
@@ -20,16 +21,18 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
     }
     oldmask=s.mask; oldop=s.op; oldplay=m->playing; oldout=state;
     if (first) box(0,0,WIDTH,HEIGHT,NIGHT);
-    if (monitor.active) box(24,52,31,3,monitor.warning>=3?RED:monitor.warning==2?HOT:WHITE);
-    box(24,8,806,48,NIGHT);
+    box(24,8,806,55,NIGHT);
+    if (monitor.active) box(24,57,31,3,monitor.warning>=3?RED:monitor.warning==2?HOT:WHITE);
     nav(view==TOUCH_VIEW?NAV_XY:view==ALTER_VIEW?NAV_PAD:NAV_BITS,views[view]);
     if (view==TEST_VIEW) {
-        box(0,53,WIDTH,427,NIGHT);
-        night_text(234,42,MONO,"UNIT",ASH);
-        number(310,42,MONO,m->device.unit,1,HOT,NIGHT);
-        night_text(425,42,MONO,touch.error==1?"ADC ERROR":touch.error?"RETRY":
+        box(0,64,WIDTH,416,NIGHT);
+        header_rule();
+        header_cluster(m,out,vol,fault);
+        night_text(HEADER_CONTEXT_X,32,SMALL,"UNIT",ASH);
+        number(242,32,MONO,m->device.unit,1,HOT,NIGHT);
+        night_text(HEADER_CONTEXT_X,55,SMALL,touch.error==1?"ADC ERROR":touch.error?"RETRY":
                    touch.phase?"TAP CROSS":m->device.calibrated?"CAL OK":"RAW",HOT);
-        night_text(676,42,MONO,touch.down?"DOWN":"UP",WHITE);
+        night_text(328,HEADER_BASE,SMALL,touch.down?"DOWN":"UP",WHITE);
         const char *labels[KEY_COUNT]={"Z","X","C","V","D","G","H","N","P","Q","W","A","E","R","J","L","I","Y",
             "LEFT","RIGHT","UP","ENT","SYM","SHIFT","BACK","-","SOUND","LIB","GRID","MOT",
             m->model==4?"T":"U",m->model==4?"S":"O",m->model==4?"F":"K",m->model==4?"B":"M",
@@ -60,13 +63,12 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
         }
         return;
     }
-    header_cluster(m,out,vol,0);
+    header_cluster(m,out,vol,fault);
     if (view==TOUCH_VIEW) {
-        night_text(193,44,TEXT,effects[s.mode],HOT);
+        night_text(HEADER_CONTEXT_X,32,MONO,effects[s.mode],HOT);
         int focus=s.mode==MORPH || s.mode==DUAL_PAD;
-        night_text(341,42,MONO,!focus?"MASTER":s.all?"ALL":"TRACK",ASH);
-        if (focus && !s.all) number(437,42,MONO,s.focus+1,1,WHITE,NIGHT);
-        night_text(472,42,MONO,s.hold?"HOLD":"RELEASE",WHITE);
+        night_text(HEADER_CONTEXT_X,55,SMALL,!focus?"MASTER":s.all?"ALL TRACKS":"TRACK",ASH);
+        night_text(322,HEADER_BASE,SMALL,s.hold?"HOLD":"RELEASE",ASH);
         unsigned x=30+3*s.x,y=367-s.y;
         if (redraw) box(20,65,814,324,NIGHT);
         else {
@@ -104,7 +106,8 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
             night_text(24,465,SMALL,"PAD MODE   C ALL   ENTER HOLD   L/R X   Z/X Y   BACK EXIT",ASH);
         }
     } else if (view==ALTER_VIEW) {
-        night_text(211,44,MONO,"HOLD PAD   /   DEL RESET",ASH);
+        night_text(HEADER_CONTEXT_X,32,SMALL,"HOLD PAD",WHITE);
+        night_text(HEADER_CONTEXT_X,55,SMALL,"DEL RESET",ASH);
         for (unsigned i=0;i<12;++i) {
             if (!first && oldpad!=i+1 && s.pad!=i+1) continue;
             int x=24+203*(i%4),y=80+119*(i/4),bg=s.pad==i+1?HOT:TRACK;
@@ -123,11 +126,9 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
     } else {
         const char *title=view==BIT_VIEW?(s.op<9?ops[s.op]:"RANDOM"):
             view==GHOST_VIEW?generator[s.op]:"MOTION";
-        night_text(193,44,TEXT,title,HOT);
-        if (view==BIT_VIEW && s.op>=9) number(356,42,MONO,s.op-8,2,WHITE,NIGHT);
-        night_text(421,42,MONO,"T",ASH);
-        number(451,42,MONO,t+1,1,WHITE,NIGHT);
-        night_text(466,42,MONO,s.audition?"AUDITION":m->playing?"LIVE":"DRAFT",ASH);
+        night_text(HEADER_CONTEXT_X,32,MONO,title,HOT);
+        if (view==BIT_VIEW && s.op>=9) number(341,32,MONO,s.op-8,2,WHITE,NIGHT);
+        night_text(HEADER_CONTEXT_X,55,SMALL,s.audition?"AUDITION":m->playing?"LIVE":"DRAFT",ASH);
         int dual=view==DUAL_VIEW;
         box(24,68,806,337,NIGHT);
         night_text(24,103,MONO,view==GHOST_VIEW?"SOURCE   /   OTHER SIDE":dual?"0   /   1":"INPUT   /   OUTPUT",ASH);
@@ -165,6 +166,7 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
                    view==GHOST_VIEW?"L/R TYPE   C SEED   LISTEN   ENTER REPLACE OTHER   BACK":
                    "L/R OP   C APPLY   LISTEN   ENTER KEEP   BACK",ASH);
     }
+    header_rule();
     box(24,467,806,4,TRACK);
     box(column_x(step),467,41,4,HOT);
 }

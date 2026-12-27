@@ -236,6 +236,63 @@ static void test_scene_list(void) {
     check_refresh(&m,OFF,8);
 }
 
+static void test_shared_header(void) {
+    enum { X=426, Y=19, W=404, H=32 };
+    static uint16_t expected[2][H][W];
+    Machine base={.model=5,.column5=1,.track=6,.storage=SD_OK};
+    machine_init(&base);
+    base.bpm=200;
+    base.song.length=1;
+    base.song.row[0]=entry(0,1);
+    monitor=(Monitor){0};
+    library=(Library){0};
+    memset(&report,0,sizeof report);
+    touch.phase=touch.down=0;
+    for (unsigned muted=0;muted<2;++muted) {
+        base.muted=muted<<base.track;
+        ui_draw(&base,HP,24,0);
+        for (unsigned y=0;y<H;++y) memcpy(expected[muted][y],&pixels[Y+y][X],sizeof expected[muted][y]);
+    }
+    assert(memcmp(expected[0],expected[1],sizeof expected[0]));
+    enum { HOME, LIB, VOICE, WAVE, BEAT, PARTS, DRAW, TAKE, MOTION, MIDI_ROUTE, LIVE, FX, SAMPLE_EDIT,
+        TOUCH_PAD, ALTER_PAD, KEYS, PERF, VIEWS };
+    for (unsigned view=0;view<VIEWS;++view) {
+        Machine m=base;
+        switch (view) {
+        case HOME: m.home=1; m.changed=1; break;
+        case LIB: m.home=1; library.page=FILES_VIEW; break;
+        case VOICE: m.sound_page=1; break;
+        case WAVE: m.wave_page=1; break;
+        case BEAT: m.flow.page=BEAT_VIEW; break;
+        case PARTS: m.flow.page=PARTS_VIEW; break;
+        case DRAW: m.flow.page=DRAW_VIEW; m.flow.fine=1; break;
+        case TAKE: m.flow.page=TAKE_VIEW; break;
+        case MOTION: m.motion_page=1; break;
+        case MIDI_ROUTE: m.route_page=1; break;
+        case LIVE: m.playing=1; break;
+        case FX: m.fx_page=1; break;
+        case SAMPLE_EDIT: m.sampler.open=1; break;
+        case TOUCH_PAD: m.play.page=TOUCH_VIEW; m.play.focus=m.track; break;
+        case ALTER_PAD: m.play.page=ALTER_VIEW; break;
+        case KEYS: m.play.page=TEST_VIEW; break;
+        case PERF: monitor.page=1; break;
+        }
+        for (unsigned muted=0;muted<2;++muted) {
+            m.muted=muted<<m.track;
+            ui_draw(&m,HP,24,0);
+            for (unsigned y=0;y<H;++y) {
+                // The PERF USB status sits below the output readout.
+                unsigned count=view==PERF && y+Y>43?696-X:W;
+                if (memcmp(expected[muted][y],&pixels[Y+y][X],count*sizeof(uint16_t))) {
+                    fprintf(stderr,"Shared header differs in view %u, row %u, mute %u\n",view,Y+y,muted);
+                    assert(0);
+                }
+            }
+        }
+        library.page=monitor.page=0;
+    }
+}
+
 int main(void) {
     Machine m={0};
     ui_audio_fault(4,UINT32_MAX,UINT32_MAX);
@@ -287,6 +344,13 @@ int main(void) {
         if (m.home==1) save("build/home.rgb565");
     }
     m.home=1;
+    m.changed=1;
+    m.track=6;
+    m.bpm=200;
+    ui_draw(&m,HP,24,0);
+    save("build/home-dirty.rgb565");
+    m.changed=m.track=0;
+    m.bpm=120;
     library=(Library){.page=FILES_VIEW,.index=2};
     for (unsigned j=0;j<8;j++) library.file[j].ready=1;
     library.file[0]=(SongFile){"SET",140,24,255,1};
@@ -363,6 +427,15 @@ int main(void) {
     // A fresh SH5 machine for the column5 VOICE fixture: the model never
     // changes at runtime, so switch machines, not fields.
     Machine v5={0}; machine_init(&v5); v5.model=5; v5.column5=1;
+    v5.cursor=5;
+    Pattern *va=&v5.bank[0][0],*vb=&v5.bank[0][1];
+    va->live=(Patch){.tone=RASP,.octave=1,.drive=9,.crush=3,.gate=6,.decay=5,.color=4};
+    va->note[1]=va->note[5]=va->note[9]=2;
+    va->motion.filter=1;
+    va->motion.mod[0][5]=90;
+    va->motion.mod[1][5]=40;
+    vb->live=(Patch){.tone=WTAB,.octave=1,.drive=4,.gate=5,.decay=8,.color=2};
+    vb->note[5]=8;
     ui_draw(&v5,HP,8,0);
     edit(&v5,1u<<SHIFT);
     v5.field=VCUT;
@@ -782,10 +855,11 @@ int main(void) {
         }
         save("build/keytest.rgb565");
     }
-    m.play.page=0;
+    m.play.page=m.playing=0;
     monitor.page=1;
     monitor.choice=PERF_BENCH;
     ui_draw(&m,OFF,8,0);
+    save("build/perf-ready.rgb565");
     perf_begin(5,PERF_BENCH);
     for (unsigned i=0;i<38000;++i) {
         perf_tick(2902*i,390+(i*11%7+i%17+i%379)*3,8);
@@ -798,6 +872,10 @@ int main(void) {
     ui_draw(&m,HP,0,0);
     save("build/perf.rgb565");
     perf_finish(STOPPED);
+    monitor.usb=0;
+    ui_draw(&m,OFF,0,0);
+    assert(pixels[438][544]!=pixels[438][818]); // ENT / SAVE cap is present.
+    save("build/perf-result.rgb565");
     for (unsigned i=0;i<=USB_FAILED;++i) {
         monitor.message=i;
         ui_draw(&m,OFF,0,0);
@@ -807,5 +885,6 @@ int main(void) {
         ui_draw(&m,HP,8,0);
         perf_finish(DONE);
     }
-    puts("UI bounds, preview isolation and dirty flag OK");
+    test_shared_header();
+    puts("UI bounds, shared header, preview isolation and dirty flag OK");
 }

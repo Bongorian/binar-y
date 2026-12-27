@@ -1,11 +1,12 @@
 // 8 x 8 marks share a baseline and a single accent row.
-enum { NAV_HOME,NAV_MOD,NAV_MIDI,NAV_SAMPLE,NAV_XY,NAV_PAD,NAV_BITS,NAV_FILE };
+enum { NAV_HOME,NAV_MOD,NAV_MIDI,NAV_SAMPLE,NAV_XY,NAV_PAD,NAV_BITS,NAV_FILE,NAV_PERF };
 static void nav(unsigned kind,const char *title) {
     static const unsigned char rows[][8]={
         {24,60,126,255,126,102,102,102},{0,12,12,108,108,111,111,0},
         {0,224,39,36,228,7,0,0},{8,10,42,106,255,42,10,8},
         {24,24,24,255,255,24,24,24},{238,238,238,0,238,238,238,0},
-        {170,170,0,85,85,0,170,170},{224,240,255,129,129,129,255,0}
+        {170,170,0,85,85,0,170,170},{224,240,255,129,129,129,255,0},
+        {0,4,36,37,37,165,165,255}
     };
     for (unsigned j=0;j<8;j++) for (unsigned i=0;i<8;i++)
         if (rows[kind][j]&(128>>i)) box(24+i*4,18+j*4,4,4,j==4?WHITE:HOT);
@@ -86,7 +87,8 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
     Workflow *w=&m->flow;
     unsigned t=m->track,i=m->cursor,slot=m->tracks[t].slot,n=current(m)->note[i];
     unsigned step=m->playing?m->step:16;
-    unsigned state=t|(slot<<3)|(i<<6)|(n<<10)|(m->playing<<14)|((unsigned)(out+1)<<15)|(vol<<19)|(fault<<24);
+    unsigned state=t|(slot<<3)|(i<<6)|(n<<10)|(m->playing<<14)|((unsigned)(out+1)<<15)|
+        (header_track_state(m,t)<<17)|(vol<<19)|(fault<<24);
     static unsigned tempo;
     static unsigned ruler;
     unsigned oct=patch_at(current(m),i)->octave;
@@ -98,7 +100,7 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
             box(24+j*9,18+(!(j&1))*24,7,7,WHITE);
         }
         night_text(75,44,TEXT,"BEAT",WHITE);
-        box(24,65,806,2,TRACK);
+        header_rule();
         box(24,422,806,2,TRACK);
         night_text(24,91,SMALL,"CUT",ASH);
         night_text(79,91,SMALL,"VOICE",ASH);
@@ -106,18 +108,15 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
     }
     unsigned speed=m->bpm|(oct<<9);
     if (first || state!=last || speed!=tempo) {
-        box(161,8,669,51,NIGHT);
-        box(166,20,2,27,TRACK);
-        night_text(193,43,MONO,"T",ASH);
-        number(225,44,TEXT,t+1,1,WHITE,NIGHT);
-        night_text(256,43,MONO,"STEP",ASH);
-        number(347,44,TEXT,i+1,2,WHITE,NIGHT);
+        box(HEADER_CONTEXT_X,8,830-HEADER_CONTEXT_X,51,NIGHT);
+        night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,slots[slot],HOT);
+        night_text(233,HEADER_BASE,SMALL,"STEP",ASH);
+        number(309,HEADER_BASE,MONO,i+1,2,WHITE,NIGHT);
         if (n) {
-            night_text(390,44,TEXT,pitch[n],HOT);
-            number(390+width(TEXT,pitch[n])+15,44,TEXT,oct+2,1,HOT,NIGHT);
-        } else night_text(390,44,TEXT,"--",ASH);
-        if (m->playing) triangle_mark(504,22,12,HOT);
-        else box(506,24,19,19,ASH);
+            night_text(325,HEADER_BASE,MONO,pitch[n],HOT);
+            number(343+width(MONO,pitch[n]),HEADER_BASE,MONO,oct+2,1,HOT,NIGHT);
+        } else night_text(325,HEADER_BASE,MONO,"--",ASH);
+        if (m->playing) triangle_mark(387,28,7,HOT);
         header_cluster(m,out,vol,fault);
         last=state; tempo=speed;
     }
@@ -195,21 +194,23 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
     static unsigned old_lane,old_pos,old_fine,values[16];
     if (first || !draw) {
         box(0,0,854,480,NIGHT);
-        box(24,65,806,2,TRACK);
+        header_rule();
         box(24,424,806,2,TRACK);
         symbol(24,18,w->page);
-        night_text(75,44,TEXT,draw?"DRAW":w->page==PARTS_VIEW?"PARTS":"TAKE",WHITE);
+        if (!draw) night_text(75,44,TEXT,w->page==PARTS_VIEW?"PARTS":"TAKE",WHITE);
     }
     if (w->page==PARTS_VIEW) {
         const Entry *e=&s->row[s->pos];
-        night_text(195,43,MONO,"ROW",ASH);
-        number(266,45,TEXT,s->pos+1,2,WHITE,NIGHT);
-        night_text(293,45,TEXT,e->scene?scene_names[e->scene]:"A/B",HOT);
-        night_text(420,43,MONO,"BAR",ASH);
-        number(490,45,TEXT,w->bar+1,2,WHITE,NIGHT);
+        night_text(HEADER_CONTEXT_X,HEADER_BASE,SMALL,"ROW",ASH);
+        number(247,HEADER_BASE,MONO,s->pos+1,2,WHITE,NIGHT);
+        night_text(259,HEADER_BASE,SMALL,e->scene?scene_names[e->scene]:"A/B",HOT);
+        night_text(305,HEADER_BASE,SMALL,"BAR",ASH);
+        number(367,HEADER_BASE,MONO,w->bar+1,2,WHITE,NIGHT);
         int shift=e->shift[w->bar];
-        night_text(505,45,TEXT,shift<0?"-":"+",HOT);
-        number(545,45,TEXT,shift<0?-shift:shift,1,HOT,NIGHT);
+        if (shift) {
+            night_text(376,HEADER_BASE,SMALL,shift<0?"-":"+",HOT);
+            number(402,HEADER_BASE,MONO,shift<0?-shift:shift,1,HOT,NIGHT);
+        }
         header_cluster(m,out,vol,fault);
         // Each column is a bar, each row a track. Editing a shared slot
         // changes every row in the reference count on the right.
@@ -254,10 +255,11 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
         static const unsigned max[]={12,8,128,128,100,8,9};
         static unsigned send_state;
         unsigned lane=w->lane,send=(m->fx.enabled>>m->track)&1;
+        if (first || old_fine!=w->fine) {
+            box(75,16,103,38,NIGHT);
+            night_text(75,44,TEXT,w->fine?"FINE":"DRAW",WHITE);
+        }
         if (first || old_lane!=lane || old_fine!=w->fine) {
-            night_text(196,44,TEXT,slots[m->tracks[m->track].slot],HOT);
-            number(308,44,TEXT,m->track+1,1,WHITE,NIGHT);
-            night_text(267,44,TEXT,"T",ASH);
             for (unsigned j=0;j<7;j++) {
                 int x=24+j*115,bg=j==lane?HOT:DECK;
                 char key[]={pad_labels(m,0)[j],0};
@@ -273,24 +275,22 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
                 {"SH+BACK","UNDO"},{"BACK",w->beat?"BEAT":"GRID"},{"ENT",send?"SEND OFF":"SEND ON"}},lane==PEN_SEND?5:4);
             send_state=send;
         }
-        if (w->beat) {
+        if (w->beat)
             for (unsigned j=0;j<16;j++)
                 box(27+j*50,127,46,5,m->playing && j==m->step?HOT:TRACK);
-            box(176,14,70,42,NIGHT);
-            night_text(196,44,TEXT,slots[m->tracks[m->track].slot],HOT);
-        }
-        box(343,10,487,48,NIGHT);
-        night_text(351,43,MONO,"STEP",ASH);
-        number(437,45,TEXT,m->cursor+1,2,WHITE,NIGHT);
+        box(HEADER_CONTEXT_X,10,830-HEADER_CONTEXT_X,48,NIGHT);
+        night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,slots[m->tracks[m->track].slot],HOT);
+        night_text(231,HEADER_BASE,SMALL,"STEP",ASH);
+        number(307,HEADER_BASE,MONO,m->cursor+1,2,WHITE,NIGHT);
         unsigned v=pen_read(m,m->cursor);
         if (!v && (lane==PEN_SEND || lane==PEN_FILTER || lane==PEN_MOD))
-            night_text(463,45,MONO,"AUTO",WHITE);
+            night_text(336,HEADER_BASE,SMALL,"AUTO",WHITE);
         else if (!v && (lane==PEN_NOTE || lane==PEN_GATE))
-            night_text(463,45,MONO,"REST",ASH);
+            night_text(336,HEADER_BASE,SMALL,"REST",ASH);
         else if (v && lane==PEN_NOTE) {
-            night_text(463,45,TEXT,pitch[v],WHITE);
-            number(481+width(TEXT,pitch[v]),45,TEXT,patch_at(current(m),m->cursor)->octave+2,1,WHITE,NIGHT);
-        } else number(531,45,TEXT,lane==PEN_SEND || lane==PEN_FILTER || lane==PEN_MOD?v-1:v,3,WHITE,NIGHT);
+            night_text(336,HEADER_BASE,MONO,pitch[v],WHITE);
+            number(353+width(MONO,pitch[v]),HEADER_BASE,MONO,patch_at(current(m),m->cursor)->octave+2,1,WHITE,NIGHT);
+        } else number(392,HEADER_BASE,MONO,lane==PEN_SEND || lane==PEN_FILTER || lane==PEN_MOD?v-1:v,1,WHITE,NIGHT);
         header_cluster(m,out,vol,fault);
         for (unsigned i=0;i<16;i++) {
             unsigned n=pen_read(m,i);
@@ -313,8 +313,11 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
     } else {
         unsigned bars=0;
         for (unsigned i=0;i<w->count;i++) bars+=w->run[i].bars;
-        night_text(213,44,TEXT,w->confirm?"CONFIRM":w->full?"FULL":w->count?"REVIEW":"NO FULL SCENE",HOT);
-        number(470,45,TEXT,w->count,2,WHITE,NIGHT); night_text(484,44,MONO,"ROWS",ASH);
+        night_text(HEADER_CONTEXT_X,HEADER_BASE,SMALL,w->confirm?"CONFIRM":w->full?"FULL":w->count?"REVIEW":"NO FULL SCENE",HOT);
+        if (w->count) {
+            number(337,HEADER_BASE,MONO,w->count,2,WHITE,NIGHT);
+            night_text(349,HEADER_BASE,SMALL,"ROWS",ASH);
+        }
         header_cluster(m,out,vol,fault);
         if (!w->count) {
             night_text(24,196,LARGE,"NO SCENE CAPTURED",WHITE);

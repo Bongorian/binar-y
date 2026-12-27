@@ -82,7 +82,7 @@ static void live_test(void) {
     assert(stage_touch(&m,739,288,1) && m.fx.drive==8);
     assert(stage_touch(&m,590,364,1) && m.fx.comp==4);
     assert(stage_touch(&m,511,452,1) && m.fx.bypass);
-    assert(stage_touch(&m,487,33,1) && !m.fx_page);
+    assert(stage_touch(&m,HEADER_FX_X+12,HEADER_FX_Y+5,1) && !m.fx_page);
     assert(!stage_touch(&m,600,445,0) && m.scenes.pending==8);
     edit(&m,1u<<V);
     edit(&m,1u<<SYMBOL);

@@ -254,6 +254,7 @@ enum { TAP_OUT=4 };
 // The header output cluster (BPM divider at x=696, readout ending at
 // x=830) is a touch target on instrument pages that accept touch.
 // See header_cluster in ui.c.
+enum { HEADER_FX_X=333, HEADER_FX_W=77, HEADER_FX_Y=35 };
 static inline int header_out_hit(unsigned x,unsigned y) {
     return x>=700 && y<62 ? TAP_OUT : 0;
 }
@@ -366,6 +367,8 @@ void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned tick,
 
 // Stopped-only library. The sequencer snapshot never copies this structure.
 enum { FILES_VIEW=1, PATCH_VIEW, FACTORY_VIEW, DEMO_VIEW };
+enum { LIB_X=24, LIB_W=379, LIB_TAB_Y=76, LIB_TAB_H=28, LIB_TAB_DX=95,
+       LIB_LIST_Y=116, LIB_ROW_H=36, LIB_DEMO_H=72, LIB_CANCEL_X=240, LIB_CANCEL_W=130 };
 enum { LIB_BROWSE, LIB_NAME, LIB_LOAD, LIB_NEW, LIB_REPLACE };
 enum { LIB_IDLE, LIB_SCAN, LIB_READ, LIB_WRITE, LIB_CLEAR };
 enum { LIB_OK, LIB_SAVED, LIB_EMPTY, LIB_ERROR, LIB_NOSD, LIB_LOCKED, LIB_PCM };

@@ -6,30 +6,31 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     const SongFile *f=l->file+id+(demo?9:0);
     const char *titles[]={"DEMOS","SONGS","TONES","FACTORY"};
     box(0,0,WIDTH,HEIGHT,NIGHT);
-    for (int j=0;j<4;j++) {
-        int sel=(l->page%4)==j,x=j*132;
-        night_text(x+16,44,TEXT,titles[j],sel?WHITE:PAST);
-        box(x+14,62,104,sel?4:1,sel?HOT:TRACK);
-    }
+    nav(NAV_FILE,"LIBRARY");
+    header_rule();
     header_cluster(m,out,vol,fault);
-    // Two-face grammar (M6): the list lives on the paper face, the detail
-    // on the dark face, like GRID / VOICE / the pickers. The tab band
-    // stays dark across the top, acting as the header.
     box(0,70,427,354,BG);
+    for (int j=0;j<4;j++) {
+        int sel=(l->page%4)==j,x=LIB_X+j*LIB_TAB_DX;
+        unsigned bg=sel?INK:PALE;
+        box(x,LIB_TAB_Y,LIB_TAB_DX-5,LIB_TAB_H,bg);
+        print(x+(LIB_TAB_DX-5-width(SMALL,titles[j]))/2,LIB_TAB_Y+20,SMALL,titles[j],sel?WHITE:DIM,bg);
+        if (sel) box(x,LIB_TAB_Y+LIB_TAB_H-3,LIB_TAB_DX-5,3,HOT);
+    }
     if (demo) {
         const char *style[]={"FOUR FLOOR   /   ACID","5 AGAINST 16   /   METAL","HARD SYNC   /   BREAKS","HALF TIME   /   DUB"};
         for (unsigned j=0;j<4;j++) {
-            int y=88+j*80,sel=j==id,bg=sel?HOT:LINE;
-            box(24,y,379,74,bg);
+            int y=LIB_LIST_Y+j*LIB_DEMO_H,sel=j==id,bg=sel?HOT:LINE;
+            box(LIB_X,y,LIB_W,LIB_DEMO_H-4,bg);
             number(69,y+32,TEXT,j+1,2,sel?INK:HOT,bg);
-            print(94,y+32,TEXT,l->file[9+j].ready?l->file[9+j].name:"NO FILE",sel?INK:INK,bg);
+            print(94,y+32,TEXT,l->file[9+j].ready?l->file[9+j].name:"NO FILE",INK,bg);
             print(94,y+59,MONO,style[j],sel?INK:DIM,bg);
         }
     } else for (unsigned j=0;j<8;j++) {
-        int sel=j==id,y=88+40*j,bg=sel?HOT:BG;
+        int sel=j==id,y=LIB_LIST_Y+LIB_ROW_H*j,bg=sel?HOT:BG;
         const char *name=song?l->file[j].name:patch[j].name;
         int valid=song?l->file[j].ready:factory || l->patch_ready;
-        box(24,y,379,38,bg);
+        box(LIB_X,y,LIB_W,LIB_ROW_H-2,bg);
         number(64,y+26,MONO,j+1,2,sel?NIGHT:DIM,bg);
         print(91,y+28,TEXT,!valid?"--":*name?name:"EMPTY",sel?NIGHT:*name?INK:DIM,bg);
         int c=sel?NIGHT:DIM;
@@ -38,7 +39,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
             else print(337,y+26,MONO,voices[patch[j].patch.tone],c,bg);
         }
     }
-    box(425,88,1,318,TRACK);
+    box(425,70,1,354,TRACK);
     const char *name=song?f->name:patch[id].name;
     if (l->action) night_text(454,170,LARGE,l->action==LIB_WRITE?"SAVING":"READING",HOT);
     else if (l->message==LIB_LOCKED) {
@@ -60,7 +61,6 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
             night_text(454,265,TEXT,"REPLACE RAM",WHITE);
             night_text(454,310,MONO,m->changed?"UNSAVED EDITS WILL BE LOST":"SD WORK FILE UNCHANGED",HOT);
         }
-        night_text(454,388,TEXT,l->mode==LIB_NAME?"ENTER   NEXT":"ENTER   CONFIRM",HOT);
     } else if (song) {
         char file[]="SONG01.BIN";
         file[5]+=(char)id;
@@ -97,13 +97,19 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     }
     box(24,424,806,1,TRACK);
     const char *msg[]={"","SAVED","EMPTY","SD ERROR","NO FILE","LOCKED","NO SAMPLE"};
-    // While a read or write runs, keys are ignored: do not guide BACK.
-    // House order: the primary action first, BACK after it.
-    if (!l->action) guide(159,"BACK","");
-    if (l->message) night_text(300,459,MONO,msg[l->message],HOT);
-    else if (!l->mode && !l->action) {
-        guide(24,"ENT",song?"LOAD":"APPLY");
-        if (!factory && !demo) guide(407,"X","SAVE AS");
-        if (song && !demo) guide(653,"C","NEW");
+    if (l->action) return;
+    if (l->message) night_text(454,417,SMALL,msg[l->message],HOT);
+    if (l->message==LIB_LOCKED) {
+        guide_row(458,NIGHT,(GuidePair[]){{"BACK","EXIT"}},1);
+    } else if (l->mode) {
+        guide(24,"ENT",l->mode==LIB_NAME?"NEXT":"CONFIRM");
+        guide(LIB_CANCEL_X,"BACK","CANCEL");
+    } else {
+        GuidePair help[6]={{"L/R","TAB"},{"U/D","ROW"},{"ENT",song?"LOAD":"APPLY"}};
+        unsigned n=3;
+        if (!factory && !demo) help[n++]=(GuidePair){"X","SAVE AS"};
+        if (song && !demo) help[n++]=(GuidePair){"C","NEW"};
+        help[n++]=(GuidePair){"BACK","EXIT"};
+        guide_row(458,NIGHT,help,n);
     }
 }

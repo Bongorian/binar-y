@@ -324,8 +324,9 @@ def run(model, slow=False, library=False):
         if key in 'AERI':
             assert region(frames[i-1],24,143,378,81)!=region(frames[i],24,143,378,81),key
     i=sequence.index(']')+1
-    assert region(frames[i-1],345,19,64,34)!=region(frames[i],345,19,64,34)
-    assert region(frames[i],345,19,64,34)!=region(frames[i+2],345,19,64,34)
+    assert region(frames[i-1],426,19,76,32)!=region(frames[i],426,19,76,32)
+    # Opening the instrument page keeps the selected track in the same badge.
+    assert region(frames[i],426,19,76,32)==region(frames[i+2],426,19,76,32)
     i=sequence.index('@')+1
     assert region(frames[i-1],24,20,130,32)!=region(frames[i],24,20,130,32)
     assert region(frames[i],24,117,379,35)!=region(frames[i+1],24,117,379,35)

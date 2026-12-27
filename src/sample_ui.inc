@@ -25,13 +25,14 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
         box(634,76,width(MONO,tog)+16,32,WHITE);
         print(642,100,MONO,tog,NIGHT,WHITE);
     }
-    box(0,0,854,62,NIGHT); box(24,60,806,2,TRACK);
+    box(0,0,854,68,NIGHT);
+    header_rule();
     nav(NAV_SAMPLE,"SAMPLE");
-    night_text(218,44,TEXT,voices[TONES+s->slot],HOT);
+    night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,voices[TONES+s->slot],HOT);
     const char *msg[]={"","P AGAIN TO REC","REC  1.49 S","MIC ERROR","MIC RAM","EMPTY","CHECK USB","OUTPUT OFF","NO SIGNAL"};
     const char *title=s->message?msg[s->message]:s->take || (mic_slots&(1u<<s->slot))?"MIC RAM":
         "EDIT";
-    night_text(333,43,MONO,title,s->message?HOT:ASH);
+    night_text(246,HEADER_BASE,SMALL,title,s->message?HOT:ASH);
     header_cluster(m,out,vol,fault);
     if (draw) {
         for (unsigned i=0;i<32;i++) {

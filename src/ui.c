@@ -168,18 +168,46 @@ static const char *output_name(enum output out,unsigned vol,unsigned fault,char 
 
 static const char *const pitch[]={"","C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
 
-// The one header-right cluster, identical on every screen: BPM, a
-// divider, and the output + volume readout. The output readout is a
-// touch target (tap cycles HP / SPK / OFF) and the volume keys adjust
-// the level; see touch.c and main.c.
-static void header_cluster(const Machine *m,enum output out,unsigned vol,unsigned fault) {
-    number(619,49,LARGE,m->bpm,1,WHITE,NIGHT);
-    night_text(629,46,SMALL,"BPM",ASH);
-    box(696,20,1,32,TRACK);
-    char name[6];
-    const char *s=output_name(out,vol,fault,name);
-    night_text(830-width(TEXT,s),44,TEXT,s,out<=OFF?HOT:WHITE);
+enum { HEADER_CONTEXT_X=184, HEADER_TRACK_X=426, HEADER_TRACK_W=76, HEADER_BASE=43 };
+
+static void header_rule(void) {
+    box(24,65,806,2,TRACK);
 }
+
+static unsigned header_track_state(const Machine *m,unsigned track) {
+    const Song *s=&m->song;
+    unsigned scene=!m->playing && s->mode && s->length?s->row[s->pos].scene:0;
+    unsigned mutes=scene?m->scenes.bank[scene-1].muted:m->muted;
+    if (mutes&(1u<<track)) return 1;
+    return (row_cuts(m)&(1u<<track))?2:0;
+}
+
+static void header_track(const Machine *m,unsigned track) {
+    unsigned state=header_track_state(m,track),bg=state==1?ROW:DECK;
+    const char text[]={'T','1'+track,0};
+    box(HEADER_TRACK_X,19,HEADER_TRACK_W,32,bg);
+    print(HEADER_TRACK_X+14,HEADER_BASE,MONO,text,WHITE,bg);
+    if (state==1) print(HEADER_TRACK_X+51,HEADER_BASE,MONO,"M",HOT,bg);
+    else if (state==2) print(HEADER_TRACK_X+51,HEADER_BASE,MONO,"-",ASH,bg);
+    else box(HEADER_TRACK_X+53,31,7,7,HOT);
+}
+
+// The screen owns the area left of the track badge. These three slots
+// keep their coordinates when navigation, playback or output changes.
+static void header_cluster(const Machine *m,enum output out,unsigned vol,unsigned fault) {
+    unsigned track=m->track;
+    if (m->play.page==TOUCH_VIEW && (m->play.mode==MORPH || m->play.mode==DUAL_PAD) && !m->play.all)
+        track=m->play.focus;
+    header_track(m,track);
+    box(528,21,1,28,TRACK);
+    number(617,HEADER_BASE,TEXT,m->bpm,1,WHITE,NIGHT);
+    night_text(628,HEADER_BASE,SMALL,"BPM",ASH);
+    box(696,21,1,28,TRACK);
+    char name[6];
+    const char *value=output_name(out,vol,fault,name);
+    night_text(830-width(MONO,value),HEADER_BASE,MONO,value,out<=OFF?HOT:WHITE);
+}
+
 static const char *const scene_names[]={"","S1","S2","S3","S4","S5","S6","S7","S8"};
 static const char *const slots[]={"1A","1B","2A","2B","3A","3B","4A","4B"};
 static int column_x(unsigned i) { return 24+49*i+9*(i/4); }
@@ -199,49 +227,37 @@ static void transport(const Machine *m,enum output out,unsigned vol,unsigned fau
     int arrangement=s->mode && !m->studio;
     unsigned page=m->studio==PREP?5:m->tone_pick?4:arrangement?(m->bits?3:2):m->sound_page?1:0;
     box(0,0,WIDTH,68,NIGHT);
-    box(24,65,806,2,TRACK);
+    header_rule();
     for (unsigned y=0;y<8;y++)
         for (unsigned x=0;x<8;x++)
             if (titles[page].rows[y]&(128>>x))
                 box(24+x*4,18+y*4,page?4:6,page?4:6,(page?y==4:2*y+x/2==m->cursor)?WHITE:HOT);
     night_text(75,44,TEXT,titles[page].name,WHITE);
     if (arrangement) {
-        number(201,44,TEXT,s->length?s->pos+1:0,2,WHITE,NIGHT);
-        night_text(209,43,MONO,"/",PAST);
-        number(254,44,TEXT,s->length,2,ASH,NIGHT);
-        night_text(274,43,MONO,s->loop?"LOOP":"ONCE",ASH);
+        number(209,HEADER_BASE,MONO,s->length?s->pos+1:0,2,WHITE,NIGHT);
+        night_text(219,HEADER_BASE,MONO,"/",PAST);
+        number(261,HEADER_BASE,MONO,s->length,2,ASH,NIGHT);
+        night_text(277,HEADER_BASE,SMALL,s->loop?"LOOP":"ONCE",ASH);
     } else {
         unsigned slot=m->tracks[m->track].slot;
-        night_text(176,44,TEXT,slots[slot],HOT);
+        night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,slots[slot],HOT);
         if (m->studio==PREP || slot!=m->tracks[m->track].next) {
             int prep=m->studio==PREP;
-            night_text(224,43,MONO,prep?"EDIT":"NEXT",ASH);
-            night_text(283,44,TEXT,slots[prep?slot^1:m->tracks[m->track].next],WHITE);
+            night_text(227,HEADER_BASE,SMALL,prep?"EDIT":"NEXT",ASH);
+            night_text(285,HEADER_BASE,MONO,slots[prep?slot^1:m->tracks[m->track].next],WHITE);
         } else if (m->flow.linked) {
-            night_text(218,43,MONO,"ROW",ASH);
-            number(288,44,TEXT,s->pos+1,2,WHITE,NIGHT);
+            night_text(227,HEADER_BASE,SMALL,"ROW",ASH);
+            number(303,HEADER_BASE,MONO,s->pos+1,2,WHITE,NIGHT);
             unsigned id=s->row[s->pos].scene;
-            if (id) night_text(303,44,TEXT,scene_names[id],HOT);
+            if (id) night_text(316,HEADER_BASE,SMALL,scene_names[id],HOT);
         } else {
-            night_text(224,43,MONO,"STEP",ASH);
-            number(311,44,TEXT,m->cursor+1,2,WHITE,NIGHT);
+            night_text(227,HEADER_BASE,SMALL,"STEP",ASH);
+            number(303,HEADER_BASE,MONO,m->cursor+1,2,WHITE,NIGHT);
         }
     }
-    unsigned linked=s->mode && s->length?s->row[s->pos].scene:0;
-    int cut=((linked?m->scenes.bank[linked-1].muted:m->muted)>>m->track)&1;
-    unsigned base=cut?HOT:WHITE;
-    box(345,19,64,34,base);
-    char track[]={'T','1'+m->track,0};
-    print(353,44,TEXT,track,NIGHT,base);
-    if (cut) print(389,43,MONO,"M",NIGHT,base);
-    else if (s->mode && s->length && ((s->row[s->pos].silent>>m->track)&1))
-        print(389,43,MONO,"-",NIGHT,base);
-    else box(392,31,8,8,HOT);
-    if (m->playing) triangle_mark(429,26,10,HOT);
-    else box(431,27,17,17,WHITE);
-    const char *usb[]={"STOP","USB",m->ports==MIDI_RX?"IN":m->ports==MIDI_TX?"OUT":"IN+OUT","USB ERR"};
-    if (m->midi && !m->playing) night_text(459,44,MONO,usb[m->midi],m->midi==MIDI_ERROR?HOT:WHITE);
-    else night_text(461,44,TEXT,m->playing?"PLAY":s->ended?"END":"STOP",WHITE);
+    const char *usb[]={ "STOP","USB",m->ports==MIDI_RX?"IN":m->ports==MIDI_TX?"OUT":"IN+OUT","USB ERR" };
+    const char *state=m->midi && !m->playing?usb[m->midi]:m->playing?"PLAY":s->ended?"END":"STOP";
+    night_text(402-width(SMALL,state),HEADER_BASE,SMALL,state,m->playing || m->midi==MIDI_ERROR?HOT:ASH);
     header_cluster(m,out,vol,fault);
 }
 
@@ -426,62 +442,60 @@ static void voice_view(Machine *m,int first) {
             last_ext[side]=ext;
             last_level[side]=level;
             last_filt[side]=filt;
-            box(x,79,381,59,bg);
-            box(x,212,381,190,bg);
-            box(x,91,40,33,active?HOT:fg);
-            print(x+6,116,TEXT,slots[slot],active?INK:bg,active?HOT:fg);
-            print(x+54,121,LARGE,voices[p.tone],fg,bg);
-            if (active && m->field==MODEL) box(x+55,128,width(LARGE,voices[p.tone]),4,RED);
-            print(x+216,114,MONO,p.tone==WTAB && active?"ENT WAVE":locked?"LOCK":"MAIN",dim,bg);
+            unsigned line=side?TRACK:LINE;
+            box(x,79,381,44,bg);
+            box(x,89,34,26,active?HOT:fg);
+            print(x+6,108,MONO,slots[slot],active?INK:bg,active?HOT:fg);
+            print(x+47,110,TEXT,voices[p.tone],fg,bg);
+            if (active && m->field==MODEL) box(x+47,115,width(TEXT,voices[p.tone]),2,HOT);
+            print(x+190,108,SMALL,locked?"LOCK":"MAIN",dim,bg);
+            if (p.tone==WTAB && active) print(x+238,108,SMALL,"ENT WAVE",dim,bg);
             if (note) {
-                print(x+310,116,TEXT,pitch[note],fg,bg);
-                number(x+324+width(TEXT,pitch[note]),116,TEXT,p.octave+2,1,fg,bg);
-            } else print(x+321,115,MONO,"REST",dim,bg);
-            // No filter summary line here: the TYPE / CUT / RES rows below
-            // carry the filter state directly, and a second readout only
-            // crowded the header against the scope.
+                int right_edge=x+374;
+                int note_x=right_edge-width(MONO,pitch[note])-15;
+                print(note_x,108,MONO,pitch[note],fg,bg);
+                number(right_edge,108,MONO,p.octave+2,1,fg,bg);
+            } else print(x+330,108,SMALL,"REST",dim,bg);
             if (first || refilt || repatch || ((last[side]^id)&(0x1ffffu|(15u<<20)))) {
-                box(x,138,381,72,bg);
-                scope_at(x,side,pat,p,note,pos,p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL,172,28);
+                box(x,122,381,57,bg);
+                scope_at(x,side,pat,p,note,pos,p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL,151,22);
             }
+            box(x,186,381,213,bg);
+            print(x+8,205,SMALL,"VOICE",dim,bg);
+            print(x+207,205,SMALL,"FILTER / MIX",dim,bg);
+            box(x+187,194,1,195,line);
             const char *names[]={"OCT","GATE",shape(p.tone),"CRUSH","DECAY",p.tone==WTAB?"TABLE":"COLOR",
                 "TYPE","CUT","RES","LEVEL"};
-            unsigned levels[]={p.octave+1,gate_units(p),p.drive,p.crush,p.decay,p.color,
+            unsigned levels[]={p.octave,gate_units(p),p.drive,p.crush,p.decay,p.color,
                 pat->motion.filter,mod_value(&pat->motion,0,pos),mod_value(&pat->motion,1,pos),level};
-            const int maximum[]={3,8,15,(int)max_crush(p.tone),15,p.tone==WTAB?WAVES:15,3,128,128,16};
+            unsigned maximum[]={2,8,15,max_crush(p.tone),15,p.tone==WTAB?WAVES:15,3,128,128,16};
             if (p.tone==WTAB) levels[5]=(p.color&(WAVES-1))+1;
             for (unsigned j=0;j<10;++j) {
-                int y=218+18*j;
-                // LEVEL is shared by both sides, but the selection box
-                // belongs to the active side only; the other side shows
-                // the same value unhighlighted.
+                int col=j>=5?x+199:x,y=213+37*(j%5);
                 int selected=active && m->field==j+1;
-                unsigned base=selected?HOT:bg,text=selected?INK:fg;
-                if (selected) box(x,y,378,16,base);
-                print(x+8,y+13,MONO,names[j],text,base);
+                unsigned base=selected?(side?DECK:PALE):bg,text=selected?(side?HOT:BURNT):fg;
+                if (selected) {
+                    box(col,y,177,35,base);
+                    box(col,y,3,35,HOT);
+                }
+                print(col+8,y+16,SMALL,names[j],text,base);
                 if (j==6) {
-                    // TYPE is a four-way selector, not a bar: four labelled
-                    // segments, the active one filled.
-                    static const char *const fname[]={"OFF","LP","BP","HP"};
-                    for (int k=0;k<4;++k) {
-                        int bx=x+86+56*k,on=k==(int)levels[j];
-                        unsigned sb=on?(selected?INK:HOT):(side?TRACK:LINE);
-                        box(bx,y+4,53,9,sb);
-                        print(bx+26-width(SMALL,fname[k])/2,y+13,SMALL,fname[k],on?(selected?HOT:INK):dim,sb);
+                    static const char *const types[]={"OFF","LP","BP","HP"};
+                    for (unsigned k=0;k<4;k++) {
+                        int bx=col+8+41*k,on=k==levels[j];
+                        unsigned chip=on?HOT:base;
+                        box(bx,y+18,39,16,chip);
+                        print(bx+(39-width(SMALL,types[k]))/2,y+32,SMALL,types[k],on?INK:dim,chip);
                     }
-                } else if (maximum[j]<=16) {
-                    for (int k=0;k<maximum[j];++k) {
-                        int w=225/maximum[j];
-                        box(x+86+w*k,y+4,w-3,8,(unsigned)k<levels[j]?text:selected?RED:side?TRACK:LINE);
-                    }
-                    number(x+368,y+14,TEXT,levels[j]+(j==0),2,text,base);
                 } else {
-                    // CUT / RES span 0..127: one continuous bar, not segments.
-                    // The bar stops short of the number so the two never meet.
-                    box(x+86,y+4,190,8,side?TRACK:LINE);
-                    unsigned w=190*levels[j]/maximum[j];
-                    if (w) box(x+86,y+4,w,8,text);
-                    number(x+320,y+14,TEXT,levels[j],1,text,base);
+                    int is_filter=j==7 || j==8;
+                    if (is_filter && !pat->motion.mod[j-7][pos])
+                        print(col+122,y+16,MONO,"AUTO",dim,base);
+                    else
+                        number(col+169,y+16,MONO,j==0?levels[j]+2:is_filter?levels[j]-1:levels[j],1,text,base);
+                    unsigned w=161*levels[j]/maximum[j];
+                    box(col+8,y+23,161,4,line);
+                    if (w) box(col+8,y+23,w,4,text);
                 }
             }
         }
@@ -748,52 +762,39 @@ static void live_header(const Machine *m,enum output out,unsigned vol,unsigned f
     box(24,12,806,52,NIGHT);
     if (m->playing) triangle_mark(26,25,12,HOT);
     else box(26,26,22,22,HOT);
-    night_text(67,46,TEXT,m->fx_page?"FX":"LIVE",WHITE);
-    night_text(147,44,MONO,m->song.mode?(m->song.ended?"END":m->song.loop?"SONG LOOP":"SONG ONCE"):"PATTERN",ASH);
-    if (m->column5 && !m->song.mode && !m->fx_page)
-        night_text(147,60,SMALL,"L PREP",ASH);
+    night_text(75,44,TEXT,m->fx_page?"FX":"LIVE",WHITE);
+    night_text(HEADER_CONTEXT_X,32,SMALL,m->song.mode?
+        (m->song.ended?"SONG END":m->song.loop?"SONG LOOP":"SONG ONCE"):"PATTERN",ASH);
     if (m->flow.armed) {
-        symbol(278,19,TAKE_VIEW);
-        night_text(321,45,MONO,m->flow.full?"FULL":"TAKE",WHITE);
-        number(408,46,TEXT,m->flow.count,2,HOT,NIGHT);
-    } else if (m->notice==WAIT_BAR) night_text(278,45,MONO,"WAIT BAR",HOT);
-    else if (m->scenes.armed) night_text(277,45,MONO,"STORE TO KEY",HOT);
+        night_text(HEADER_CONTEXT_X,55,MONO,m->flow.full?"TAKE FULL":"TAKE",HOT);
+        if (!m->flow.full) number(293,55,MONO,m->flow.count,2,WHITE,NIGHT);
+    } else if (m->scenes.armed) night_text(HEADER_CONTEXT_X,55,SMALL,"STORE TO KEY",HOT);
     else if (m->scenes.stored || m->scenes.empty || m->scenes.pending) {
-        const Scenes *b=&m->scenes;
-        char track[]={'T','1'+m->track,0};
-        night_text(264,46,TEXT,track,HOT);
-        night_text(303,45,MONO,b->stored?"SET":b->empty?"EMPTY":"NEXT",ASH);
-        unsigned i=b->stored?b->stored:b->empty?b->empty:b->pending;
-        char id[]={'S','0'+i,0};
-        night_text(368,46,TEXT,id,HOT);
-    } else if (m->notice==STOP_FIRST || m->notice==MUTE_FIRST)
-        night_text(292,45,MONO,hints[m->notice],HOT);
-    else {
-        char name[]={'T','1'+m->track,0};
-        night_text(282,46,TEXT,name,HOT);
-        if (m->muted&(1u<<m->track)) night_text(332,45,MONO,"MUTED",HOT);
-        else if (m->song.mode && m->tracks[m->track].reverse_next)
-            night_text(332,45,MONO,"FLIP",HOT);
-        else if (m->column5 && !m->fx_page) {
-            night_text(336,32,MONO,"HIST",WHITE);
-            night_text(336,53,SMALL,"TAKE",ASH);
-        }
-    }
+        const Scenes *sc=&m->scenes;
+        unsigned i=sc->stored?sc->stored:sc->empty?sc->empty:sc->pending;
+        night_text(HEADER_CONTEXT_X,55,SMALL,sc->stored?"SET":sc->empty?"EMPTY":"NEXT",ASH);
+        night_text(245,55,MONO,scene_names[i],HOT);
+    } else if (m->notice==STOP_FIRST || m->notice==MUTE_FIRST || m->notice==WAIT_BAR)
+        night_text(HEADER_CONTEXT_X,55,SMALL,hints[m->notice],HOT);
+    else if (m->song.mode && m->tracks[m->track].reverse_next)
+        night_text(HEADER_CONTEXT_X,55,SMALL,"FLIP NEXT",HOT);
+    else if (m->playing && m->column5 && !m->fx_page)
+        night_text(HEADER_CONTEXT_X,55,SMALL,m->song.mode?"HIST TAKE":"L PREP",ASH);
     if (monitor.active || fault) {
         unsigned w=monitor.warning;
         box(24,57,26,4,fault || w==3?ALARM:w==2?WARN:WHITE);
     }
-    if (m->midi) box(595,57,82,4,m->midi==MIDI_LINK?WHITE:m->midi==MIDI_ERROR?HOT:TRACK);
+    if (m->midi) box(599,57,82,4,m->midi==MIDI_LINK?WHITE:m->midi==MIDI_ERROR?HOT:TRACK);
     if (m->playing) {
         const Effects *fx=&m->fx;
         int active=!fx->bypass && (fx->drive || fx->comp || fx->enabled);
         unsigned bg=m->fx_page?HOT:TRACK,fg=m->fx_page?NIGHT:active?HOT:WHITE;
-        box(449,21,84,32,bg);
+        box(HEADER_FX_X,HEADER_FX_Y,HEADER_FX_W,26,bg);
         for (int i=0;i<3;i++) {
-            int y=31+(i==1?0:6);
-            box(459+6*i,y,3,48-y,fg);
+            int y=41+(i==1?0:5);
+            box(HEADER_FX_X+9+5*i,y,3,55-y,fg);
         }
-        print(487,44,MONO,fx->bypass?"DRY":"FX",fg,bg);
+        print(HEADER_FX_X+31,55,SMALL,fx->bypass?"DRY":"FX",fg,bg);
     }
     header_cluster(m,out,vol,fault);
 }
@@ -1258,9 +1259,8 @@ static void motion_view(Machine *m,int first,enum output out,unsigned vol,unsign
     unsigned ch=m->routing.channel[m->track],mode=m->routing.route[m->track];
     unsigned state=m->track|(tr.slot<<3)|(tr.next<<6)|(ch<<9)|(mode<<13)|(m->playing<<15)|
         ((out+1)<<16)|(vol<<18)|(fault<<23)|(m->ports<<27)|(m->changed<<29)|((unsigned)m->midi<<30);
-    static unsigned last_bpm;
-    int bpm_changed=m->bpm!=last_bpm;
-    if (bpm_changed) last_bpm=m->bpm;
+    static unsigned last_timing;
+    unsigned timing=m->bpm|(header_track_state(m,m->track)<<8);
     if (first) {
         box(0,0,WIDTH,195,BG);
         box(0,195,WIDTH,153,NIGHT);
@@ -1270,16 +1270,18 @@ static void motion_view(Machine *m,int first,enum output out,unsigned vol,unsign
         box(24,271,807,1,TRACK);
         label(24,99,MONO,"STEP",DIM);
     }
-    if (first || head!=state || bpm_changed) {
+    if (first || head!=state || timing!=last_timing) {
         head=state;
+        last_timing=timing;
         box(0,0,WIDTH,65,NIGHT);
         nav(NAV_MOD,title[tab]);
-        char id[]={'T','1'+m->track,0};
-        night_text(205,44,TEXT,id,WHITE);
-        night_text(250,44,TEXT,slots[tr.slot],HOT);
-        if (tr.next!=tr.slot) night_text(313,43,MONO,slots[tr.next],HOT);
-        else night_text(313,43,MONO,m->playing?"PLAY":"STOP",m->playing?HOT:ASH);
-        night_text(410,44,TEXT,route[mode],WHITE);
+        night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,slots[tr.slot],HOT);
+        if (tr.next!=tr.slot) {
+            night_text(231,HEADER_BASE,SMALL,"NEXT",ASH);
+            night_text(284,HEADER_BASE,MONO,slots[tr.next],HOT);
+        } else night_text(231,HEADER_BASE,SMALL,m->playing?"PLAY":"STOP",m->playing?HOT:ASH);
+        night_text(402-width(SMALL,route[mode]),HEADER_BASE,SMALL,route[mode],WHITE);
+        header_rule();
         header_cluster(m,out,vol,fault);
     }
     for (unsigned i=0;i<16;++i) {
@@ -1421,9 +1423,10 @@ static void route_view(const Machine *m,enum output out,unsigned vol,unsigned fa
     static const char *const links[]={"OFF","OUT","IN","IN + OUT"};
     box(0,0,WIDTH,HEIGHT,BG);
     box(0,0,WIDTH,68,NIGHT); nav(NAV_MIDI,"MIDI");
-    night_text(177,44,MONO,"USB HOST",ASH);
+    night_text(HEADER_CONTEXT_X,HEADER_BASE,SMALL,"USB HOST",ASH);
     const char *status=m->midi==MIDI_ERROR?"ERROR":links[m->ports];
-    night_text(294,44,TEXT,status,m->ports?HOT:WHITE);
+    night_text(295,HEADER_BASE,MONO,status,m->ports?HOT:WHITE);
+    header_rule();
     header_cluster(m,out,vol,fault);
     box(0,68,WIDTH,2,INK);
     box(489,70,365,350,NIGHT);
@@ -1477,7 +1480,7 @@ static void perf_time(int x,int y,unsigned sec,unsigned ink) {
 
 static unsigned limit_us(unsigned v) { return v<99999?v:99999; }
 
-static void perf_view(unsigned vol,int first,int wide) {
+static void perf_view(const Machine *m,enum output out,unsigned vol,unsigned fault,int first) {
     static const char *const modes[]={"LIVE","BENCH","SOAK","CLOCK"};
     static const char *const states[]={"READY","RUN","DONE","STOP","ERROR"};
     static const char *const notices[]={"","WRITING","SD SAVED","SD ERROR","MIDI OFF FIRST","USB ERROR"};
@@ -1493,8 +1496,10 @@ static void perf_view(unsigned vol,int first,int wide) {
     unsigned top=0, gain=1;
     if (first) {
         box(0,0,WIDTH,HEIGHT,NIGHT);
-        for (int i=0;i<3;++i) box(24,62+i*174,806,2,TRACK);
-        night_text(24,42,TEXT,"PERF",WHITE);
+        header_rule();
+        box(24,236,806,2,TRACK);
+        box(24,410,806,2,TRACK);
+        nav(NAV_PERF,"PERF");
         night_text(24,98,MONO,"AVG US",ASH);
         night_text(223,98,MONO,"P99 US",ASH);
         night_text(422,98,MONO,"MAX US",ASH);
@@ -1506,20 +1511,18 @@ static void perf_view(unsigned vol,int first,int wide) {
         static const char *const fields[]={"VOICES","FPS","KEY US","SCAN US","GAP US","MIDI OV","FAULT"};
         for (unsigned i=0;i<7;++i) night_text(542,268+21*i,MONO,fields[i],ASH);
     }
-    box(116,9,714,49,NIGHT);
+    box(HEADER_CONTEXT_X,9,830-HEADER_CONTEXT_X,55,NIGHT);
     unsigned ink=error || overflow || s.hot?ALARM:s.warn?WARN:WHITE;
-    night_text(124,42,MONO,states[status],p.active?HOT:ink);
-    if (status) {
-        night_text(210,42,TEXT,modes[mode],WHITE);
-        if (mode==PERF_BENCH || mode==PERF_SOAK)
-            night_text(322,42,TEXT,perf_name(mode,stage),HOT);
-        if (mode==PERF_CLOCK) night_text(322,42,MONO,"120 BPM",HOT);
-        if (p.active && mode!=PERF_LIVE) {
-            night_text(458,42,MONO,"HP",ASH);
-            number(516,42,MONO,vol,2,WHITE,NIGHT);
-        }
-    }
-    perf_time(556,42,sec,WHITE);
+    night_text(HEADER_CONTEXT_X,32,MONO,modes[p.active?mode:p.choice],WHITE);
+    night_text(285,32,SMALL,states[status],p.active?HOT:ink);
+    if (p.message) night_text(HEADER_CONTEXT_X,55,SMALL,notices[p.message],HOT);
+    else if (p.active && (mode==PERF_BENCH || mode==PERF_SOAK))
+        night_text(HEADER_CONTEXT_X,55,SMALL,perf_name(mode,stage),ASH);
+    else if (p.active && mode==PERF_CLOCK)
+        night_text(HEADER_CONTEXT_X,55,SMALL,"120 BPM REF",ASH);
+    header_cluster(m,out,vol,fault);
+    const char *link=p.usb==2?"USB LINK":p.usb?"USB WAIT":"USB OFF";
+    night_text(830-width(SMALL,link),60,SMALL,link,p.usb?HOT:ASH);
     box(236,247,267,31,NIGHT);
     if (mode==PERF_CLOCK && !error && sec>=10 && s.count) {
         int64_t expected=(uint64_t)(s.count-1)*128000000/44100;
@@ -1531,7 +1534,6 @@ static void perf_view(unsigned vol,int first,int wide) {
         night_text(324,272,MONO,"UP",ASH);
         perf_time(396,272,up,WHITE);
     }
-    night_text(717,42,MONO,p.usb==2?"USB LINK":p.usb?"USB WAIT":"USB OFF",p.usb?HOT:ASH);
     box(24,108,587,54,NIGHT);
     number(203,151,LARGE,limit_us(perf_avg(&s)),1,WHITE,NIGHT);
     number(402,151,LARGE,limit_us(perf_p99(&s)),1,WHITE,NIGHT);
@@ -1562,21 +1564,32 @@ static void perf_view(unsigned vol,int first,int wide) {
     unsigned vals[]={s.voices,p.fps,keys,scan_us,s.gap,overflow,error};
     for (unsigned i=0;i<7;++i) number(826,268+21*i,MONO,vals[i],1,i>=5 && vals[i]?HOT:WHITE,NIGHT);
     box(24,418,806,56,NIGHT);
+    const char *run=m->column5?"SPACE":"V";
     if (p.active) {
-        guide(24,wide?"SPACE":"V","STOP");
-        night_text(236,454,MONO,mode==PERF_CLOCK?(wide?"VOL   CLICK LEVEL":"Q / W  CLICK LEVEL"):mode==PERF_LIVE?
-            "BACK  RETURN":"PRESS A KEY TO TEST",WHITE);
+        GuidePair help[2]={{run,"STOP"}};
+        unsigned n=1;
+        if (mode==PERF_LIVE) help[n++]=(GuidePair){"BACK","RETURN"};
+        if (mode==PERF_CLOCK) help[n++]=(GuidePair){m->column5?"VOL":"Q/W","CLICK"};
+        guide_row(458,NIGHT,help,n);
         if (mode==PERF_BENCH) {
-            number(743,454,MONO,stage+1,2,HOT,NIGHT);
-            night_text(753,454,MONO,"/ 23",ASH);
-        } else if (mode!=PERF_LIVE) night_text(700,454,MONO,mode==PERF_SOAK?"2 HOURS":"10 MIN",ASH);
+            night_text(532,457,SMALL,"CASE",ASH);
+            number(611,458,MONO,stage+1,2,HOT,NIGHT);
+            night_text(620,458,MONO,"/",ASH);
+            number(664,458,MONO,CASES,1,ASH,NIGHT);
+        } else if (mode==PERF_SOAK) night_text(547,457,SMALL,"2 HOURS",ASH);
+        else if (mode==PERF_CLOCK) night_text(547,457,SMALL,"10 MIN",ASH);
+        perf_time(735,458,sec,WHITE);
     } else {
-        guide(24,"L/R","");
-        night_text(101,454,TEXT,modes[p.choice],WHITE);
-        guide(213,wide?"SPACE":"V","RUN");
-        guide(375,"X","USB");
-        night_text(503,454,MONO,p.message?notices[p.message]:status?"ENTER SAVE   D TEST":"D  KEY TEST",p.message?HOT:ASH);
-        guide(741,"BACK","");
+        GuidePair help[6]={{"L/R","MODE"}};
+        unsigned n=1;
+        if (!m->midi) {
+            help[n++]=(GuidePair){run,"RUN"};
+            help[n++]=(GuidePair){"X","USB"};
+            if (!p.usb) help[n++]=(GuidePair){"D","KEY TEST"};
+        }
+        if (status>=DONE && out<=OFF && !m->playing) help[n++]=(GuidePair){"ENT","SAVE"};
+        help[n++]=(GuidePair){"BACK","EXIT"};
+        guide_row(458,NIGHT,help,n);
     }
 }
 
@@ -1642,35 +1655,37 @@ void ui_keys(unsigned model,const uint8_t raw[7],const uint32_t sd[3],unsigned t
 // the plot next to the bank chips. Geometry matches stage_touch.
 static void wave_view(Machine *m,enum output out,unsigned vol,unsigned fault,int first) {
     static int8_t last_wave[WAVE_POINTS];
-    static unsigned last_pos,last_no,last_bpm,last_sound;
+    static unsigned last_pos,last_no,last_bpm,last_sound,last_track;
     const int8_t *w=m->waves[m->wave_no];
     unsigned sound=(unsigned)(out+1)|(vol<<3)|(fault<<9);
+    unsigned track=m->track|(header_track_state(m,m->track)<<3);
     int redraw_plot=first || m->wave_pos!=last_pos || m->wave_no!=last_no;
     for (unsigned i=0;!redraw_plot && i<WAVE_POINTS;++i)
         redraw_plot=w[i]!=last_wave[i];
     if (first) {
         box(0,0,WIDTH,HEIGHT,NIGHT);
         nav(NAV_SAMPLE,"WAVE");
-        night_text(196,44,TEXT,"TABLE",ASH);
-        box(24,65,806,2,TRACK);
+        night_text(HEADER_CONTEXT_X,HEADER_BASE,SMALL,"TABLE",ASH);
+        header_rule();
         box(24,422,806,2,TRACK);
         guide_row(458,NIGHT,(GuidePair[]){{"L/R","POINT"},{"E/R","VALUE"},
             {"U/D","TABLE"},{"I","SHAPE"},{"ENT","USE"},{"BACK","EXIT"}},6);
     }
-    if (first || m->bpm!=last_bpm || sound!=last_sound) {
-        box(551,8,279,51,NIGHT);
+    if (first || m->bpm!=last_bpm || sound!=last_sound || track!=last_track) {
+        box(HEADER_TRACK_X,8,830-HEADER_TRACK_X,51,NIGHT);
         header_cluster(m,out,vol,fault);
         last_bpm=m->bpm;
         last_sound=sound;
+        last_track=track;
     }
     if (!redraw_plot) return;
     last_pos=m->wave_pos;
     last_no=m->wave_no;
     __builtin_memcpy(last_wave,w,sizeof last_wave);
     // Wave number chip follows the bank selection.
-    box(300,18,64,34,NIGHT);
-    print(308,43,TEXT,"W",HOT,NIGHT);
-    number(348,43,TEXT,m->wave_no+1,1,WHITE,NIGHT);
+    box(264,18,88,34,NIGHT);
+    print(276,HEADER_BASE,MONO,"W",HOT,NIGHT);
+    number(302,HEADER_BASE,MONO,m->wave_no+1,1,WHITE,NIGHT);
     box(24,80,806,276,NIGHT);
     for (unsigned i=0;i<=4;++i) box(WAVE_X,90+i*64,768,1,TRACK);
     box(WAVE_X,WAVE_Y,768,1,LINE);
@@ -1722,8 +1737,9 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
         // The stopped FX editor borrows the stage prologue: background
         // and live header first, then the FX page itself.
         static unsigned fx_header;
-        unsigned state=live->bpm|((out+1)<<8)|(vol<<11)|(fault<<16)|(live->track<<24);
-        if (page!=45) box(0,0,WIDTH,HEIGHT,NIGHT);
+        unsigned state=live->bpm|((out+1)<<8)|(vol<<11)|(fault<<16)|(live->track<<24)|
+            (header_track_state(live,live->track)<<27);
+        if (page!=45) { box(0,0,WIDTH,HEIGHT,NIGHT); header_rule(); }
         if (page!=45 || state!=fx_header) live_header(live,out,vol,fault);
         fx_header=state;
         live_fx(live,page!=45);
@@ -1739,13 +1755,16 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
             "MOTION","ROW MUTE","MIDI ROUTE","USB MIDI","PERF / TEST"};
         const char *detail[]={"READY","LIST","CHAIN",out==HP?"HP":out==SPK?"SPK":out==OFF?"MUTE":"ERR",
             live->song.mode?"SONG":"GRID","EDIT","A/B ROW","SETUP",live->midi?"ON":"OFF","U"};
-        box(0,0,427,480,BG); box(427,0,427,480,NIGHT);
-        box(0,0,427,64,NIGHT); nav(NAV_HOME,"HOME");
-        night_text(215,44,MONO,live->song.mode?"SONG":"GRID",ASH);
-        night_text(322,44,TEXT,slots[live->tracks[live->track].slot],HOT);
+        box(0,0,854,480,NIGHT);
+        box(0,70,427,354,BG);
+        nav(NAV_HOME,"HOME");
+        night_text(HEADER_CONTEXT_X,HEADER_BASE,SMALL,live->song.mode?"SONG":"GRID",ASH);
+        night_text(243,HEADER_BASE,MONO,slots[live->tracks[live->track].slot],HOT);
+        if (live->changed) night_text(303,HEADER_BASE,SMALL,"UNSAVED",HOT);
+        header_rule();
         for (int r=0;r<10;r++) {
             int i=r;
-            int y=64+r*36,sel=r+1==live->home;
+            int y=73+r*35,sel=r+1==live->home;
             int inert=(r==1 && live->song.mode) || (r==2 && !live->song.mode) ||
                 (r==5 && live->song.mode) || (r==6 && !live->song.mode);
             int bg=sel?INK:BG;
@@ -1755,21 +1774,18 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
             print(391-width(MONO,detail[i]),y+24,MONO,detail[i],inert?DIM:sel?HOT:DIM,bg);
         }
         box(0,424,854,56,NIGHT);
-        guide(24,"U/D","ITEM"); guide(176,"ENT","OPEN"); guide(318,"BACK","EXIT");
-        night_text(453,43,MONO,live->changed?"UNSAVED":"WORK",live->changed?HOT:WHITE);
+        guide_row(458,NIGHT,(GuidePair[]){{"U/D","ITEM"},{"ENT","OPEN"},{"BACK","EXIT"}},3);
         header_cluster(live,out,vol,fault);
 #ifndef UI_TEST
         uint32_t info[16];
         power_snapshot(info);
         const char *st[]={"IDLE",charge_flow()?"CHG":"WATCH","OFF","END","USB LOST","HOT","ADC ERR","TIMER","V LIMIT","CONFIG","PMU ERR"};
-        // Power state and die temperature share a sub-line under the
-        // state word; the header right belongs to the output cluster.
-        night_text(453,60,MONO,st[info[9]],info[9]>3?HOT:ASH);
+        const char *power=st[info[9]];
+        night_text(568,458,SMALL,power,info[9]>3?HOT:ASH);
         if (info[12] && (int)info[10]>=0) {
-            int x=453+width(MONO,st[info[9]])+16;
-            night_text(x,60,MONO,"DIE",ASH);
-            number(x+62,60,MONO,(info[10]+500)/1000,1,WHITE,NIGHT);
-            night_text(x+65,60,MONO,"C",ASH);
+            night_text(738,458,SMALL,"DIE",ASH);
+            number(813,458,MONO,(info[10]+500)/1000,1,WHITE,NIGHT);
+            night_text(819,458,SMALL,"C",ASH);
         }
 #endif
         unsigned which=live->home-1;
@@ -1790,18 +1806,18 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
             guide_at(453,377,"RIGHT","USER TONES",NIGHT);
             guide_at(453,413,"AUDIO","MUTE / RESUME",NIGHT);
         } else guide_at(453,254,"LIST","OPEN LIST",NIGHT);
-        night_text(544,456,MONO,live->midi || monitor.usb?"USB ACTIVE":"FILES READY",ASH);
+        if (live->midi || monitor.usb) night_text(453,458,SMALL,"USB ACTIVE",ASH);
         page=0;
         return;
     }
     if (live->play.page) {
         unsigned next=30+live->play.page;
-        pad_view(live,page!=next,out,vol);
+        pad_view(live,page!=next,out,vol,fault);
         page=next;
         return;
     }
     if (monitor.page) {
-        perf_view(vol,page!=20 || report.stage==STRESS,live->column5);
+        perf_view(live,out,vol,fault,page!=20 || report.stage==STRESS);
         page=20;
         return;
     }
@@ -1848,13 +1864,14 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
     int first=page!=mode || (stage && ((last_header>>23)&1)!=m->song.ended);
     unsigned head=m->bpm|((out+1)<<9)|(vol<<12)|(fault<<18)|(m->song.ended<<23);
     static unsigned last_focus,last_scene;
-    unsigned focus=m->track|((stage && m->song.mode?(m->muted>>m->track)&1:m->muted)<<3)|(m->midi<<11)|(monitor.warning<<16)|(monitor.active<<18);
+    unsigned focus=m->track|((stage && m->song.mode?(m->muted>>m->track)&1:m->muted)<<3)|
+        (m->midi<<11)|(monitor.warning<<16)|(monitor.active<<18)|(header_track_state(m,m->track)<<19);
     int refocus=first || last_focus!=focus;
     last_focus=focus;
     if (stage) {
         if (first) {
             box(0,0,WIDTH,HEIGHT,NIGHT);
-            box(24,70,806,2,TRACK);
+            header_rule();
         }
         head|=(m->song.loop<<8)|(m->notice<<24)|(m->playing<<28)|(m->tracks[m->track].reverse_next<<29);
         head|=(m->fx.bypass<<30)|((unsigned)!!(m->fx.enabled || m->fx.drive || m->fx.comp)<<31);

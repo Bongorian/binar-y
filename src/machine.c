@@ -904,7 +904,7 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
         m->route_page || m->motion_page || m->scenes.armed) return 0;
     static int started_fx;
     if (edge) started_fx=m->fx_page;
-    if (edge && x>=447 && x<535 && y<62) { m->fx_page^=1; return 1; }
+    if (edge && x>=HEADER_FX_X && x<HEADER_FX_X+HEADER_FX_W && y>=HEADER_FX_Y && y<62) { m->fx_page^=1; return 1; }
     if (started_fx!=m->fx_page) return 0;
     if (m->fx_page) return fx_touch(m,x,y,edge);
     // Allow for edge compression of an uncalibrated resistive panel.

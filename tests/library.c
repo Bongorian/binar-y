@@ -48,7 +48,8 @@ int main(int argc,char **argv) {
     const char *titles[]={"PRESS","RIVET","BREACH","SPLIT"};
     for(unsigned i=0;i<4;i++) {
         scan_files();key(LEFT);assert(library.page==DEMO_VIEW);
-        assert(library_touch(&m,62,98+i*80,1) && library.index==i);
+        assert(library_touch(&m,LIB_X+8,LIB_TAB_Y+8,1) && library.page==DEMO_VIEW);
+        assert(library_touch(&m,LIB_X+8,LIB_LIST_Y+10+i*LIB_DEMO_H,1) && library.index==i);
         assert(!strcmp(library.file[9+i].name,titles[i]));
         Sector *demo=songs[9+i];
         assert(complete(demo,0) && complete(demo+BANK_SIDE,1));

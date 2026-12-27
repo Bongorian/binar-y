@@ -102,12 +102,20 @@ int library_touch(Machine *m,unsigned x,unsigned y,int edge) {
     Library *l=&library;
     if (!edge || !l->page || l->action || l->message==LIB_LOCKED) return 0;
     if (l->mode!=LIB_BROWSE) {
-        if (y>=425 && x<210) { library_key(m,BUTTON(BACK)); return 1; }
+        if (y>=433 && y<472 && x>=LIB_CANCEL_X && x<LIB_CANCEL_X+LIB_CANCEL_W) {
+            library_key(m,BUTTON(BACK));
+            return 1;
+        }
         return 0; // Destructive commands always require the physical Enter key.
     }
-    if (y<65 && x<528) { l->page=x/132?x/132:DEMO_VIEW; if (l->page==DEMO_VIEW) l->index&=3; }
-    else if (x>=24 && x<403 && y>=88 && y<408) l->index=(y-88)/(l->page==DEMO_VIEW?80:40);
-    else return 0;
+    if (x<LIB_X || x>=LIB_X+LIB_W) return 0;
+    if (y>=LIB_TAB_Y && y<LIB_TAB_Y+LIB_TAB_H) {
+        unsigned tab=(x-LIB_X)/LIB_TAB_DX;
+        l->page=tab?tab:DEMO_VIEW;
+        if (l->page==DEMO_VIEW) l->index&=3;
+    } else if (y>=LIB_LIST_Y && y<LIB_LIST_Y+8*LIB_ROW_H) {
+        l->index=(y-LIB_LIST_Y)/(l->page==DEMO_VIEW?LIB_DEMO_H:LIB_ROW_H);
+    } else return 0;
     l->message=LIB_OK;
     return 1;
 }
