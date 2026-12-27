@@ -1813,12 +1813,21 @@ static void step_end(Machine *m) {
     fire_due(m,1);
 }
 
-// Integer headroom for four full-level voices. Compress only the loudest
-// peaks so stacking all eight stays within the old +/-1024 output ceiling.
+// Integer headroom for four full-level voices in the dry mix.
 static int master(int total) {
     int mag=total<0?-total:total;
     mag=(mag+128)>>8;
     if (mag>768) mag=768+((mag-768)>>2);
+    if (mag>1024) mag=1024;
+    return total<0?-mag:mag;
+}
+
+// A gradual knee on the parallel-driven mix, with the same output ceiling.
+static int driven_master(int total) {
+    int mag=total<0?-total:total;
+    mag=(mag+128)>>8;
+    if (mag>640) mag=640+((mag-640)>>1);
+    if (mag>832) mag=832+((mag-832)>>2);
     if (mag>1024) mag=1024;
     return total<0?-mag:mag;
 }
@@ -1863,7 +1872,7 @@ static int echo(Machine *m,FxState *b,int sent) {
 static int compress_bus(FxState *b,int x,unsigned amount) {
     int level=(x<0?-x:x)*2048;
     int diff=level-b->envelope;
-    b->envelope+=diff>>(diff>0?5:11);
+    b->envelope+=diff>>(diff>0?7:11);
     if (!b->divider) {
         int peak=b->envelope>>11;
         int threshold=576-64*(int)amount;
@@ -1884,32 +1893,23 @@ static int process_bus(Machine *m,FxState *b,int dry,int sent) {
     } else if (b->mix<64) ++b->mix;
     int total=dry;
     if (sent || b->left) total+=echo(m,b,sent)*256;
-    // Drive into the existing symmetric soft knee and hard ceiling.
+    // Colour a parallel low-mid band. The direct mix keeps its transient
+    // and the sub stays independent of the driven branch.
     int target=fx->drive*16;
     if (b->drive!=target) b->drive+=b->drive<target?1:-1;
     if (b->drive) {
-        // Parallel body path at 22.05 kHz. Difference of two one-poles
-        // leaves DC and the top end alone. Use the previous state so a
-        // new transient enters the original soft knee unchanged.
         int body=b->bass_body-b->bass_dc;
         b->bass_body=(59*b->bass_body+5*total)/64; // ~285 Hz
-        b->bass_dc=(127*b->bass_dc+total)/128;       // ~28 Hz
-        int amount=b->drive<32?b->drive:32;
-        // Bound the boosted input before the x5 drive and preserve
-        // headroom even with a full feedback tap on all eight tracks.
-        if (body>262144) body=262144;
-        if (body< -262144) body=-262144;
-        // Blend a saturated copy for audible harmonics on small speakers.
-        // Cap its contribution separately to leave room for the attack.
-        int layer=body*5;
-        if (layer>49152) layer=49152;
-        if (layer< -49152) layer=-49152;
-        total+=((body*5+2*layer)*amount)>>6;
-        total=(total*(32+b->drive))>>5;
+        b->bass_dc=(127*b->bass_dc+total)/128;      // ~28 Hz
+        int mag=bound(body<0?-body:body,0,262144);
+        mag=(mag*(64+b->drive))>>6;
+        if (mag>32768) mag=32768+((mag-32768)>>2);
+        if (mag>81920) mag=81920+((mag-81920)>>3);
+        total+=(((body<0?-mag:mag)*b->drive)>>7);
     } else {
         b->bass_body=b->bass_dc=0;
     }
-    int x=master(total);
+    int x=b->drive?driven_master(total):master(total);
     if (fx->comp || b->reduction || b->target) {
         x=compress_bus(b,x,fx->comp);
         if (!fx->comp && !b->reduction && !b->target) b->envelope=b->divider=0;

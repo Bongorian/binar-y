@@ -1,9 +1,39 @@
 // Cache the source envelope in display coordinates. Drawing a point only
 // repaints the changed columns. Source samples stay outside the mixer.
+static void sample_name_view(const Machine *m,enum output out,unsigned vol,unsigned fault) {
+    const SampleEditor *s=&m->sampler;
+    int confirm=s->message==CUT_CONFIRM;
+    box(0,0,WIDTH,HEIGHT,NIGHT);
+    nav(NAV_SAMPLE,"SAVE TAKE");
+    header_rule();
+    header_cluster(m,out,vol,fault);
+    const NamedTake *entry=&named_takes[s->archive];
+    night_text(32,121,SMALL,"TAKES.BIN",ASH);
+    night_text(32,193,LARGE,*s->name?s->name:"TYPE A NAME",WHITE);
+    box(32,216,545,1,TRACK);
+    night_text(32,260,MONO,confirm?"SAVE TO ARCHIVE":"A-Z  SPACE  DASH",ASH);
+    if (!confirm) night_text(32,300,MONO,"DEL  ERASE",ASH);
+    night_text(618,122,SMALL,"ARCHIVE SLOT",ASH);
+    number(673,177,LARGE,s->archive+1,2,HOT,NIGHT);
+    night_text(690,177,TEXT,"/ 24",ASH);
+    night_text(618,226,MONO,!entry->ready?"SD ERROR":entry->name[0]?"REPLACE":"EMPTY SLOT",entry->name[0]?HOT:ASH);
+    if (entry->name[0]) night_text(618,267,TEXT,entry->name,WHITE);
+    box(24,424,806,1,TRACK);
+    if (confirm) footer(NIGHT,(GuidePair[]){{"ENT","SAVE"}},1,"CANCEL");
+    else footer(NIGHT,(GuidePair[]){{"U/D","SLOT"},{"ENT","NEXT"}},2,"CANCEL");
+}
+
 static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned fault,int first) {
     static uint8_t low[400],high[400],old[32];
     static unsigned lasttake,lastslot,prior_flags,lastfield,peak;
+    static int naming;
     const SampleEditor *s=&m->sampler;
+    if (s->message==CUT_NAME || s->message==CUT_CONFIRM) {
+        naming=1;
+        sample_name_view(m,out,vol,fault);
+        return;
+    }
+    if (naming) { first=1; naming=0; }
     SampleCut p=s->draft;
     int draw=!!(p.flags&DRAW_CUT);
     unsigned n=cut_length(s),end=p.end && p.end<n?p.end:n;
@@ -12,8 +42,9 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
     if (rebuild || lastfield!=s->field) {
         box(0,62,854,60,NIGHT);
         int source_switch=!draw && !s->take && ((p.flags&MIC_CUT) || (mic_slots&(1u<<s->slot)));
+        const char *take_name=mic_name[s->slot];
         const char *name=draw?"DRAW 32":s->take?"MIC TAKE":p.flags&MIC_CUT?
-            (mic_slots&(1u<<s->slot)?"I MIC RAM":"I MIC LOST"):source_switch?"I KIT":kit_factory?"FACTORY":"KIT";
+            (mic_slots&(1u<<s->slot)?*take_name?take_name:"I MIC":"I MIC LOST"):source_switch?"I KIT":kit_factory?"FACTORY":"KIT";
         if (source_switch) {
             box(SAMPLE_SRC_X,SAMPLE_REC_Y,SAMPLE_SRC_W,SAMPLE_REC_H,TRACK);
             print(SAMPLE_SRC_X+(SAMPLE_SRC_W-width(MONO,name))/2,100,MONO,name,WHITE,TRACK);
@@ -36,8 +67,8 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
     const char *msg[]={
         [CUT_RECORD]="RECORDING", [CUT_FAIL]="MIC ERROR", [CUT_TAKEN]="TAKE READY",
         [CUT_EMPTY]="EMPTY", [CUT_MUTE]="USB / MIDI OFF", [CUT_HP]="OUTPUT OFF",
-        [CUT_SILENT]="NO SIGNAL", [CUT_SAVE]="SAVING MIC", [CUT_SAVED]="SAVED TO SD",
-        [CUT_SD_ERROR]="MIC SD ERROR", [CUT_SD_MISSING]="ADD MIC.BIN"
+        [CUT_SILENT]="NO SIGNAL", [CUT_SAVE]="SAVING TAKE", [CUT_SAVED]="TAKE SAVED",
+        [CUT_SD_ERROR]="TAKE SD ERROR", [CUT_SD_MISSING]="ADD TAKES.BIN", [CUT_INDEX]="READING TAKES"
     };
     const char *title=s->message?msg[s->message]:s->take?"MIC RAM":
         "EDIT";
@@ -100,15 +131,15 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
         number(x+143,389,TEXT,values[j],1,sel?INK:WHITE,bg);
     }
     box(24,400,830,22,NIGHT);
-    if (sample_can_save(s) && s->message!=CUT_RECORD && s->message!=CUT_SAVE) {
+    if (sample_can_save(s) && s->message!=CUT_RECORD && s->message!=CUT_SAVE && s->message!=CUT_INDEX) {
         night_text(24,417,SMALL,"PEAK",ASH);
         number(104,417,MONO,(peak*100+16384)>>15,1,peak>=32700?HOT:WHITE,NIGHT);
-        night_text(326,417,SMALL,"MIC.BIN",ASH);
+        night_text(326,417,SMALL,"TAKES.BIN",ASH);
         box(SAMPLE_SAVE_X,SAMPLE_SAVE_Y-10,830-SAMPLE_SAVE_X,21,WHITE);
-        print(SAMPLE_SAVE_X+14,SAMPLE_SAVE_Y+6,SMALL,"X SAVE TO SD",INK,WHITE);
+        print(SAMPLE_SAVE_X+14,SAMPLE_SAVE_Y+6,SMALL,"X SAVE AS",INK,WHITE);
     }
     box(0,422,854,58,NIGHT);
-    if (s->message!=CUT_RECORD && s->message!=CUT_SAVE) {
+    if (s->message!=CUT_RECORD && s->message!=CUT_SAVE && s->message!=CUT_INDEX) {
         if (draw) footer(NIGHT,(GuidePair[]){{"Z","FLIP"},{"X","DOUBLE"},
             {"C","SMOOTH"},{"R","REV"},{"ENT","USE"}},5,"CANCEL");
         else footer(NIGHT,(GuidePair[]){{"U/D","FIELD"},{"L/R","FINE"},

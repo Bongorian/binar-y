@@ -20,13 +20,6 @@ static int book_map(unsigned i,uint32_t *map) {
     name[5]='1'+i;
     return locate(i==8?"PATCHES BIN":name,count_pages(i),map)==1;
 }
-static int title_valid(const uint8_t *s) {
-    for (int i=0;i<8;i++) {
-        int c=s[i];
-        if (c && c!=' ' && c!='-' && (c<'A'||c>'Z') && (c<'0'||c>'9')) return 0;
-    }
-    return 1;
-}
 static int presets_valid(const Sector *s,unsigned side) {
     const uint8_t *p=s->data;
     if (!same(p,"BYTONE01",8) || p[8]!=side || checksum(p)!=s->words[127]) return 0;
@@ -148,8 +141,20 @@ void library_io(Machine *m,int muted) {
     unsigned op=l->action;
     l->action=LIB_IDLE; l->mode=LIB_BROWSE;
     if (!op || !l->page) return;
-    if (m->playing || !muted || m->midi || !m->home || l->index>=8) {
+    if (m->playing || !muted || m->midi || !m->home ||
+        l->index>=(l->page==SAMPLES_VIEW?TAKE_SLOTS:8)) {
         l->message=LIB_LOCKED; return;
+    }
+    if (l->page==SAMPLES_VIEW) {
+        if (op==LIB_SCAN_TAKES) {
+            int result=storage_list_takes();
+            l->message=result>0?LIB_OK:result==0?LIB_TAKES_MISSING:LIB_ERROR;
+        } else if (op==LIB_USE_TAKE) {
+            int result=storage_use_take(l->index,l->pc_slot);
+            if (result==1) { sample_use_archive(m,l->pc_slot); l->page=0; }
+            else l->message=result==0?LIB_MIC_MISSING:LIB_ERROR;
+        }
+        return;
     }
     if (l->page==DEMO_VIEW && (l->index>=4 || (op!=LIB_SCAN && op!=LIB_READ))) {
         l->message=LIB_LOCKED; return;

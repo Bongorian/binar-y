@@ -30,6 +30,7 @@ trace_files=ce_files+('ByTrace.dll',)
 
 def verify(root):
     assert (root/'MIC.BIN').read_bytes()==mic_bank()
+    assert (root/'TAKES.BIN').read_bytes()==mic_bank(archive=True)
     if args.dev:
         for f in trace_files:
             assert (root/'アプリ/BYTRACE'/f).read_bytes()==(Path('build/BYTRACE')/f).read_bytes()
@@ -84,6 +85,7 @@ with tempfile.TemporaryDirectory(dir='build') as tmp:
     for name,data in library_files(demo):
         (root/name).write_bytes(data)
     (root/'MIC.BIN').write_bytes(mic_bank())
+    (root/'TAKES.BIN').write_bytes(mic_bank(archive=True))
     if demo:
         directory=root/'DEMOS'
         directory.mkdir()

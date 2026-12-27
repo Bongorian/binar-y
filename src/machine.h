@@ -202,7 +202,11 @@ typedef struct {
 enum { REVERSE_CUT=1, DRAW_CUT=2, HAS_POINTS=4, MIC_CUT=8 };
 enum { CUT_START, CUT_END, CUT_IN, CUT_OUT, CUT_GAIN, CUT_REVERSE, CUT_DRAW, CUT_FIELDS };
 enum { CUT_IDLE, CUT_RECORD=2, CUT_FAIL, CUT_TAKEN, CUT_EMPTY, CUT_MUTE, CUT_HP, CUT_SILENT,
-       CUT_SAVE, CUT_SAVED, CUT_SD_ERROR, CUT_SD_MISSING };
+       CUT_SAVE, CUT_SAVED, CUT_SD_ERROR, CUT_SD_MISSING, CUT_INDEX, CUT_NAME, CUT_CONFIRM };
+enum { TAKE_SLOTS=24 };
+typedef struct { char name[9]; uint8_t ready; } NamedTake;
+extern NamedTake named_takes[TAKE_SLOTS];
+extern char mic_name[PCM_COUNT][9];
 enum { SAMPLE_REC_X=27, SAMPLE_REC_Y=76, SAMPLE_REC_W=126, SAMPLE_REC_H=32,
        SAMPLE_SRC_X=168, SAMPLE_SRC_W=152,
        SAMPLE_REV_X=436, SAMPLE_REV_W=170, SAMPLE_DRAW_X=634, SAMPLE_DRAW_W=185,
@@ -210,6 +214,8 @@ enum { SAMPLE_REC_X=27, SAMPLE_REC_Y=76, SAMPLE_REC_W=126, SAMPLE_REC_H=32,
 typedef struct {
     SampleCut draft;
     unsigned slot,open,field,message,take,last,drag,revision;
+    uint8_t archive,typed;
+    char name[9];
 } SampleEditor;
 extern uint32_t source_length[PCM_COUNT];
 extern int16_t source_pcm[PCM_COUNT][PCM_POINTS],mic_pcm[PCM_COUNT][PCM_POINTS],take_pcm[PCM_POINTS];
@@ -218,6 +224,7 @@ void source_init(void);
 const int16_t *sample_source(unsigned slot,const SampleCut *cut,int take,unsigned *length);
 int sample_can_save(const SampleEditor *s);
 void sample_accept_take(SampleEditor *s);
+void sample_name_ready(SampleEditor *s);
 void sample_render(unsigned i,const SampleCut *p,int take);
 unsigned sample_point(const SampleCut *p,unsigned i);
 unsigned cut_length(const SampleEditor *s);
@@ -375,6 +382,7 @@ uint64_t panel_key(Machine *m,uint64_t key,int off);
 uint64_t keys(int model, const uint8_t raw[7]);
 const char *pad_labels(const Machine *m,int flip);
 void sample_open(Machine *m,unsigned slot);
+void sample_use_archive(Machine *m,unsigned slot);
 void sample_key(Machine *m,uint64_t key,int off);
 int sample_touch(Machine *m,unsigned x,unsigned y,int edge);
 unsigned stage_input(Machine *m,uint64_t down);
@@ -390,13 +398,13 @@ void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned tick,
                int *sum,unsigned n,int target,int *send,unsigned amount);
 
 // Stopped-only library. The sequencer snapshot never copies this structure.
-enum { FILES_VIEW=1, PATCH_VIEW, FACTORY_VIEW, DEMO_VIEW };
-enum { LIB_X=24, LIB_W=379, LIB_TAB_Y=76, LIB_TAB_H=28, LIB_TAB_DX=95,
+enum { FILES_VIEW=1, PATCH_VIEW, FACTORY_VIEW, DEMO_VIEW, SAMPLES_VIEW, LIB_TABS=5 };
+enum { LIB_X=24, LIB_W=379, LIB_TAB_Y=76, LIB_TAB_H=28, LIB_TAB_DX=76,
        LIB_LIST_Y=116, LIB_ROW_H=36, LIB_DEMO_H=72, LIB_CANCEL_X=240, LIB_CANCEL_W=130,
        LIB_NEW_X=649, LIB_NEW_Y=417, HOME_NEW_X=453, HOME_NEW_Y=242, NEW_SONG_W=172 };
-enum { LIB_BROWSE, LIB_NAME, LIB_LOAD, LIB_NEW, LIB_REPLACE };
-enum { LIB_IDLE, LIB_SCAN, LIB_READ, LIB_WRITE, LIB_CLEAR };
-enum { LIB_OK, LIB_SAVED, LIB_EMPTY, LIB_ERROR, LIB_NOSD, LIB_LOCKED, LIB_PCM };
+enum { LIB_BROWSE, LIB_NAME, LIB_LOAD, LIB_NEW, LIB_REPLACE, LIB_CHOOSE_PC };
+enum { LIB_IDLE, LIB_SCAN, LIB_READ, LIB_WRITE, LIB_CLEAR, LIB_SCAN_TAKES, LIB_USE_TAKE };
+enum { LIB_OK, LIB_SAVED, LIB_EMPTY, LIB_ERROR, LIB_NOSD, LIB_LOCKED, LIB_PCM, LIB_TAKES_MISSING, LIB_MIC_MISSING };
 typedef struct { char name[9]; Patch patch; } Preset;
 typedef struct {
     char name[9];
@@ -406,10 +414,11 @@ typedef struct {
     uint8_t page,index,mode,action,message,typed,patch_ready;
     char text[9];
     SongFile file[13]; // 0..7 writable, 8 reserved for patches, 9..12 read-only
-    uint8_t quick, home_new;
+    uint8_t quick, home_new, pc_slot;
     Preset user[8];
 } Library;
 extern Library library;
+extern const uint8_t library_tabs[LIB_TABS];
 extern const Preset factory_preset[8];
 void library_new_from_home(void);
 void library_key(Machine *m,uint64_t key);

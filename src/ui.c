@@ -469,8 +469,11 @@ static void voice_view(Machine *m,int first) {
             box(x,79,VOICE_W,44,bg);
             box(x,89,34,26,active?HOT:fg);
             print(x+6,108,MONO,slots[slot],active?INK:bg,active?HOT:fg);
-            print(x+47,110,TEXT,voices[p.tone],fg,bg);
-            if (active && m->field==MODEL) box(x+47,115,width(TEXT,voices[p.tone]),2,HOT);
+            int named=is_pcm(p.tone) && (m->cuts[p.tone-TONES].flags&MIC_CUT) && mic_name[p.tone-TONES][0];
+            const char *sound_name=named?mic_name[p.tone-TONES]:voices[p.tone];
+            enum Face tone_face=named?MONO:TEXT;
+            print(x+47,110,tone_face,sound_name,fg,bg);
+            if (active && m->field==MODEL) box(x+47,115,width(tone_face,sound_name),2,HOT);
             print(x+190,108,SMALL,locked?"LOCK":"MAIN",dim,bg);
             if (active) {
                 const char *plot=p.tone==WTAB?"WAVE":is_pcm(p.tone) && !m->playing?"SAMPLE":"DRAG";
@@ -568,7 +571,10 @@ static void pcm_picker(const Machine *m,unsigned tone,unsigned lock,unsigned sav
             print(x+54,y+28,TEXT,voices[i],text,base);
             if (is_pcm(i)) {
                 unsigned slot=i-TONES,n=pcm_length[slot];
-                if (kit_factory) print(x+147,y+27,MONO,kit[slot],sel?INK:dim,base);
+                if ((m->cuts[slot].flags&MIC_CUT) && mic_name[slot][0])
+                    print(x+147,y+27,MONO,mic_name[slot],sel?INK:dim,base);
+                else if (kit_factory && !(m->cuts[slot].flags&MIC_CUT))
+                    print(x+147,y+27,MONO,kit[slot],sel?INK:dim,base);
                 if (n) {
                     number(x+326,y+27,MONO,n*1000/22050,1,text,base);
                     print(x+337,y+27,MONO,"MS",text,base);

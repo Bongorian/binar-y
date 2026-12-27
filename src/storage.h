@@ -18,6 +18,9 @@ void storage_save(Machine *m);
 void perf_header(Sector *s,const Payload *p,unsigned slot,uint32_t generation);
 int storage_perf(const Payload *p);
 int storage_mic(unsigned slot,const int16_t *pcm);
+int storage_list_takes(void);
+int storage_save_take(unsigned entry,const char name[9],const int16_t *pcm);
+int storage_use_take(unsigned entry,unsigned slot);
 
 // Dedicated preallocated flight log. No FAT allocation on device.
 int trace_open(void);

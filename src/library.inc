@@ -1,5 +1,6 @@
 // Keyboard titles are capped at eight printable, atlas-backed characters.
 Library library;
+const uint8_t library_tabs[LIB_TABS]={DEMO_VIEW,FILES_VIEW,PATCH_VIEW,SAMPLES_VIEW,FACTORY_VIEW};
 const Preset factory_preset[8]={
     {"PILE",{KICK,0,12,1,5,0,0}}, {"BRINE",{REES,0,13,2,0,0,0}},
     {"CLANG",{BELL,1,11,1,3,0,0}}, {"SWARM",{RAZR,0,14,1,6,0,0}},
@@ -17,6 +18,16 @@ static char title_char(uint64_t key) {
 
 void library_new_from_home(void) {
     library=(Library){.page=FILES_VIEW,.mode=LIB_NEW,.home_new=1};
+}
+
+static void library_tab(Library *l,unsigned page) {
+    if (l->page==page) return;
+    if (page==SAMPLES_VIEW) {
+        l->index=0;
+        l->action=LIB_SCAN_TAKES;
+    } else if (l->page==SAMPLES_VIEW) l->index=0;
+    if (page==DEMO_VIEW) l->index&=3;
+    l->page=page;
 }
 
 void library_key(Machine *m,uint64_t key) {
@@ -48,18 +59,43 @@ void library_key(Machine *m,uint64_t key) {
         }
         return;
     }
+    if (l->mode==LIB_CHOOSE_PC) {
+        if (key==BUTTON(ENTER)) l->action=LIB_USE_TAKE;
+        if (key==BUTTON(UP) || key==BUTTON(SPACE_OR_DOWN) ||
+            key==BUTTON(LEFT) || key==BUTTON(RIGHT)) {
+            int previous=key==BUTTON(UP) || key==BUTTON(LEFT);
+            l->pc_slot=(l->pc_slot+(previous?PCM_COUNT-1:1))%PCM_COUNT;
+        }
+        return;
+    }
     if (l->mode!=LIB_BROWSE) {
         if (key!=BUTTON(ENTER)) return;
         l->action=l->mode==LIB_NEW?LIB_CLEAR:l->mode==LIB_REPLACE?LIB_WRITE:LIB_READ;
         return;
     }
     if (key==BUTTON(LEFT) || key==BUTTON(RIGHT)) {
-        l->page=1+(l->page+(key==BUTTON(RIGHT)?0:2))%4;
-        if (l->page==DEMO_VIEW) l->index&=3;
+        unsigned tab=0;
+        while (tab<LIB_TABS-1 && library_tabs[tab]!=l->page) ++tab;
+        library_tab(l,library_tabs[(tab+(key==BUTTON(RIGHT)?1:LIB_TABS-1))%LIB_TABS]);
         return;
     }
     if (key==BUTTON(UP) || key==BUTTON(SPACE_OR_DOWN)) {
-        l->index=(i+(key==BUTTON(UP)?7:1))&(l->page==DEMO_VIEW?3:7);
+        unsigned n=l->page==SAMPLES_VIEW?TAKE_SLOTS:l->page==DEMO_VIEW?4:8;
+        l->index=(i+(key==BUTTON(UP)?n-1:1))%n;
+        return;
+    }
+    if (l->page==SAMPLES_VIEW) {
+        if (key!=BUTTON(ENTER)) return;
+        if (!named_takes[i].name[0]) { l->message=LIB_EMPTY; return; }
+        unsigned tone=patch_at(current(m),m->cursor)->tone;
+        unsigned pc=0;
+        if (is_pcm(tone)) pc=tone-TONES;
+        else {
+            while (pc<PCM_COUNT && (mic_slots&(1u<<pc))) ++pc;
+            if (pc==PCM_COUNT) pc=0;
+        }
+        l->pc_slot=pc;
+        l->mode=LIB_CHOOSE_PC;
         return;
     }
     if (l->page==DEMO_VIEW) {
@@ -106,6 +142,10 @@ int library_touch(Machine *m,unsigned x,unsigned y,int edge) {
     Library *l=&library;
     if (!edge || !l->page || l->action || l->message==LIB_LOCKED) return 0;
     if (l->mode!=LIB_BROWSE) {
+        if (l->mode==LIB_CHOOSE_PC && x>=454 && x<830 && y>=253 && y<296) {
+            l->pc_slot=(x-454)/47;
+            return 1;
+        }
         if (y>=433 && y<472 && x>=LIB_CANCEL_X && x<LIB_CANCEL_X+LIB_CANCEL_W) {
             library_key(m,BUTTON(BACK));
             return 1;
@@ -120,10 +160,10 @@ int library_touch(Machine *m,unsigned x,unsigned y,int edge) {
     if (x<LIB_X || x>=LIB_X+LIB_W) return 0;
     if (y>=LIB_TAB_Y && y<LIB_TAB_Y+LIB_TAB_H) {
         unsigned tab=(x-LIB_X)/LIB_TAB_DX;
-        l->page=tab?tab:DEMO_VIEW;
-        if (l->page==DEMO_VIEW) l->index&=3;
+        library_tab(l,library_tabs[tab]);
     } else if (y>=LIB_LIST_Y && y<LIB_LIST_Y+8*LIB_ROW_H) {
-        l->index=(y-LIB_LIST_Y)/(l->page==DEMO_VIEW?LIB_DEMO_H:LIB_ROW_H);
+        unsigned first=l->page==SAMPLES_VIEW?l->index&~7u:0;
+        l->index=first+(y-LIB_LIST_Y)/(l->page==DEMO_VIEW?LIB_DEMO_H:LIB_ROW_H);
     } else return 0;
     l->message=LIB_OK;
     return 1;

@@ -14,6 +14,8 @@ int sd_write(uint32_t block,const Sector *s) {
     unsigned hit=0;
     if (allowed==9) {
         for (unsigned i=mic_offset(0,0);i<mic_offset(1,0);++i) hit|=mic_lba[i]==block;
+    } else if (allowed==10) {
+        for (unsigned i=0;i<mic_offset(2,0);++i) hit|=take_lba[i]==block;
     } else for (unsigned i=0;i<count_pages(allowed);i++) hit|=book_lba[allowed][i]==block;
     assert(hit);
     memcpy(disk+block*512,s,++writes==cut?132:512);
@@ -154,6 +156,31 @@ int main(int argc,char **argv) {
     read_mics();
     assert(mic_pcm[0][80]==-2048 && !memcmp(take_pcm,mic_pcm[0],sizeof take_pcm));
     puts("MIC.BIN: save, reboot, torn data/header recovery and isolated writes OK");
+    allowed=10;
+    const char knock[9]="KNOCK",snap[9]="SNAP",broken[9]="BROKEN";
+    assert(storage_list_takes()==1 && named_takes[0].ready && !named_takes[0].name[0]);
+    assert(storage_save_take(0,knock,take_pcm)==1);
+    take_pcm[80]=896;
+    assert(storage_save_take(1,snap,take_pcm)==1);
+    cut=writes+MIC_SIDE;
+    assert(storage_save_take(1,broken,take_pcm)==-1);
+    cut=0;
+    assert(storage_list_takes()==1 && !strcmp(named_takes[0].name,"KNOCK") &&
+           !strcmp(named_takes[1].name,"SNAP"));
+    m.home=1;
+    library=(Library){.page=SAMPLES_VIEW,.index=1};
+    key(ENTER);
+    assert(library.mode==LIB_CHOOSE_PC && !library.action);
+    assert(library_touch(&m,470,270,1) && library.pc_slot==0);
+    key(ENTER);
+    allowed=9;
+    library_io(&m,1);
+    assert(!library.page && m.sound_page && current(&m)->live.tone==TONES);
+    assert((m.cuts[0].flags&MIC_CUT) && mic_pcm[0][80]==896 && !strcmp(mic_name[0],"SNAP"));
+    memset(mic_name,0,sizeof mic_name);
+    read_mics();
+    assert(!strcmp(mic_name[0],"SNAP"));
+    puts("TAKES.BIN: multiple names, incomplete replacement recovery, PC selection and persisted name OK");
     puts("Four protected demos, quick name, RAM-only handoff and damaged transfer rejection OK");
     puts("Library: named song, torn commit, new/load, device calibration, preset reuse, stale media and work file isolation OK");
 }

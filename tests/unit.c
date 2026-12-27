@@ -1533,10 +1533,10 @@ static void test_fx(void) {
     m.fx.drive=8;
     press(V);
     render(&m,buf,128);
-    assert((int16_t)buf[1]==816); // 192 x 5 into the soft knee.
+    assert((int16_t)buf[1]==192); // The direct onset arrives before the body branch.
     m.fx.comp=8;
     for (int i=0;i<12;++i) render(&m,buf,128);
-    assert(m.bus.reduction>150 && (int16_t)buf[127]<300);
+    assert(m.bus.reduction>96 && (int16_t)buf[127]<128);
     m.fx.bypass=1;
     render(&m,buf,128);
     assert((int16_t)buf[127]==192 && !m.bus.reduction);
@@ -2020,7 +2020,15 @@ static void test_voice_panel(void) {
     assert(!sample_touch(&m,SAMPLE_REC_X+4,SAMPLE_REC_Y+4,1));
     m.sampler.take=1;
     m.sampler.message=CUT_TAKEN;
-    assert(sample_touch(&m,SAMPLE_SAVE_X+4,SAMPLE_SAVE_Y,1) && m.sampler.message==CUT_SAVE);
+    assert(sample_touch(&m,SAMPLE_SAVE_X+4,SAMPLE_SAVE_Y,1) && m.sampler.message==CUT_INDEX);
+    named_takes[0]=(NamedTake){.name="FIRST",.ready=1};
+    named_takes[1]=(NamedTake){.ready=1};
+    sample_name_ready(&m.sampler);
+    assert(m.sampler.archive==1 && !strcmp(m.sampler.name,"TAKE 02"));
+    assert(!panel_key(&m,1ull<<B_OR_M,1) && !panel_key(&m,1ull<<I,1) &&
+           !panel_key(&m,1ull<<C,1) && !strcmp(m.sampler.name,"MIC"));
+    assert(!panel_key(&m,1ull<<ENTER,1) && m.sampler.message==CUT_CONFIRM);
+    assert(!panel_key(&m,1ull<<ENTER,1) && m.sampler.message==CUT_SAVE);
     puts("VOICE: physical axes, locked step, fader capture, undo, TYPE, WAVE and recorder access OK");
 }
 

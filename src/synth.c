@@ -153,8 +153,8 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         break;
     }
     case SUB: {
-        // DEPTH crossfades from the original SUB into a rounded two-octave
-        // layer. Shape the upper voice independently to keep the low end.
+        // Depth blends a clean fundamental and sub-octaves. Drive works
+        // primarily on the folded attack, in parallel with that clean body.
         v->phase+=d;
         v->mod+=d>>1;
         int centre=round_wave(v->phase);
@@ -162,12 +162,13 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         x+=triangle(2*v->phase+0x40000000u)>>2;
         if (v->color) {
             v->pos+=d>>2;
-            int low=(5*round_wave(v->mod)+3*round_wave(v->pos))>>3;
-            int modulation=triangle(3*v->phase)*(2+drive+(int)(v->sweep>>13));
+            int low=(3*round_wave(v->mod)+round_wave(v->pos))>>2;
+            int strike=v->sweep>>13;
+            int modulation=triangle(3*v->phase)*(2+drive+strike);
             v->sweep-=(v->sweep+127)>>7;
             int upper=triangle(v->phase+(uint32_t)modulation*65536u);
             int fold=triangle((uint32_t)(upper*(2+(drive>>2)))*262144u+0x40000000u);
-            int deep=(low*5+fold*2+centre)>>3;
+            int deep=((low*5+centre*3)>>3)+((fold*(4+drive+strike))>>6);
             x+=((deep-x)*(v->color+1))>>4;
         }
         break;
@@ -317,8 +318,12 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
     }
     // Symmetric saturation, then sample-and-hold with reduced resolution.
     int bass=tone==KICK || tone==SUB || tone==REES || tone==BITE;
-    // Keep the start of a bass cycle rounded under heavy drive.
-    x=limit((x*(4+(bass?drive>>1:drive*2)))>>2,2047);
+    if (tone==SUB && v->color) {
+        int mag=(((x<0?-x:x)*(4+(drive>>2)))>>2);
+        if (mag>1280) mag=1280+((mag-1280)*3>>3);
+        x=x<0?-mag:mag;
+        x=limit(x,2047);
+    } else x=limit((x*(4+(bass?drive>>1:drive*2)))>>2,2047);
     if (!v->left || v->left>crush) {
         unsigned shift=crush>>1;
         int mask=(1<<shift)-1;
@@ -571,8 +576,10 @@ int16_t mic_pcm[PCM_COUNT][PCM_POINTS] SAMPLE_RAM;
 int16_t take_pcm[PCM_POINTS] SAMPLE_RAM;
 uint32_t source_length[PCM_COUNT];
 unsigned mic_slots;
+char mic_name[PCM_COUNT][9];
 void source_init(void) {
     mic_slots=0;
+    __builtin_memset(mic_name,0,sizeof mic_name);
     for (unsigned i=0;i<PCM_COUNT;i++) {
         source_length[i]=pcm_length[i];
         __builtin_memcpy(source_pcm[i],pcm_data[i],pcm_length[i]*2);

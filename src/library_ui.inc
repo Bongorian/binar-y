@@ -3,8 +3,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     unsigned id=l->index;
     int demo=l->page==DEMO_VIEW,song=demo || l->page==FILES_VIEW,factory=l->page==FACTORY_VIEW;
     const Preset *patch=factory?factory_preset:library.user;
-    const SongFile *f=l->file+id+(demo?9:0);
-    const char *titles[]={"DEMOS","SONGS","TONES","FACTORY"};
+    const char *titles[]={"DEMOS","SONGS","TONES","TAKES","FACTORY"};
     int direct_new=l->home_new && l->mode==LIB_NEW;
     box(0,0,WIDTH,HEIGHT,NIGHT);
     nav(NAV_FILE,direct_new?"NEW SONG":"LIBRARY");
@@ -22,13 +21,55 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
         return;
     }
     box(0,70,427,354,BG);
-    for (int j=0;j<4;j++) {
-        int sel=(l->page%4)==j,x=LIB_X+j*LIB_TAB_DX;
+    for (int j=0;j<LIB_TABS;j++) {
+        int sel=l->page==library_tabs[j],x=LIB_X+j*LIB_TAB_DX;
         unsigned bg=sel?INK:PALE;
         box(x,LIB_TAB_Y,LIB_TAB_DX-5,LIB_TAB_H,bg);
         print(x+(LIB_TAB_DX-5-width(SMALL,titles[j]))/2,LIB_TAB_Y+20,SMALL,titles[j],sel?WHITE:DIM,bg);
         if (sel) box(x,LIB_TAB_Y+LIB_TAB_H-3,LIB_TAB_DX-5,3,HOT);
     }
+    if (l->page==SAMPLES_VIEW) {
+        unsigned first=id&~7u;
+        for (unsigned j=first;j<first+8;++j) {
+            int y=LIB_LIST_Y+(j-first)*LIB_ROW_H;
+            unsigned bg=j==id?HOT:BG;
+            const NamedTake *t=&named_takes[j];
+            box(LIB_X,y,LIB_W,LIB_ROW_H-2,bg);
+            number(64,y+25,MONO,j+1,2,DIM,bg);
+            print(91,y+27,TEXT,t->name[0]?t->name:t->ready?"EMPTY":"--",t->name[0]?INK:DIM,bg);
+        }
+        const char *name=named_takes[id].name;
+        box(24,424,806,1,TRACK);
+        if (l->action) night_text(454,173,LARGE,"READING",HOT);
+        else if (l->message==LIB_LOCKED) {
+            night_text(454,173,LARGE,"FILES LOCKED",HOT);
+            night_text(454,235,MONO,"MIDI / USB OFF",ASH);
+            footer_back(NIGHT,"EXIT");
+        } else if (l->mode==LIB_CHOOSE_PC) {
+            night_text(454,136,MONO,"LOAD INTO PC SLOT",ASH);
+            night_text(454,196,LARGE,name,WHITE);
+            for (unsigned i=0;i<PCM_COUNT;++i) {
+                int x=454+47*i,on=i==l->pc_slot;
+                unsigned bg=on?HOT:TRACK;
+                box(x,253,43,43,bg);
+                print(x+4,280,SMALL,voices[TONES+i],on?INK:WHITE,bg);
+            }
+            unsigned bit=1u<<l->pc_slot;
+            night_text(454,343,MONO,mic_slots&bit?"REPLACE CURRENT MIC":"ASSIGN TO CURRENT VOICE",mic_slots&bit?HOT:ASH);
+            guide(24,"ENT","LOAD");
+            guide(LIB_CANCEL_X,"BACK","CANCEL");
+        } else {
+            night_text(454,128,MONO,"TAKES.BIN",ASH);
+            night_text(454,194,LARGE,*name?name:"RECORDED TAKES",WHITE);
+            night_text(454,246,MONO,*name?"ENT TO CHOOSE PC SLOT":"SAVE A TAKE FROM SAMPLE",ASH);
+            const char *notice=l->message==LIB_TAKES_MISSING?"ADD TAKES.BIN":l->message==LIB_MIC_MISSING?
+                "ADD MIC.BIN":l->message==LIB_ERROR?"SD ERROR":l->message==LIB_EMPTY?"EMPTY SLOT":"";
+            night_text(454,401,MONO,notice,HOT);
+            footer(NIGHT,(GuidePair[]){{"L/R","TAB"},{"U/D","TAKE"},{"ENT","CHOOSE PC"}},3,"EXIT");
+        }
+        return;
+    }
+    const SongFile *f=l->file+id+(demo?9:0);
     if (demo) {
         const char *style[]={"FOUR FLOOR   /   ACID","5 AGAINST 16   /   METAL","HARD SYNC   /   BREAKS","HALF TIME   /   DUB"};
         for (unsigned j=0;j<4;j++) {
