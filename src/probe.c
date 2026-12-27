@@ -181,7 +181,7 @@ static int respond(unsigned type,unsigned req,unsigned val,unsigned index,unsign
     } else if (type==64 && monitor.usb==2 && req==0x54 && !len && diag_command(val)) {
         // Status-only acknowledgment. No host-provided buffer.
     } else if (type==192 && monitor.usb==2 && req==0x51 && len==512 &&
-               val<PERF_SIDE && report.state>=DONE && !diag_status(sample,0)) {
+               val<PERF_SIDE && report.state>=DONE) {
         src=val?perf_payload.bytes+(val-1)*512:commit.data;
         n=512;
     } else return 0;

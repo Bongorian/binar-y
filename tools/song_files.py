@@ -7,12 +7,12 @@ def crc(b,k):
 
 def named(data,title):
     b=bytearray(data)
-    assert len(b)==32768 and b[8::512]==bytes([14])*64
-    for n in range(64):
+    assert len(b)==49152 and b[8::512]==bytes([16])*96
+    for n in range(96):
         pos=n*512
         if zlib.crc32(b[pos:pos+508])!=struct.unpack_from('<I',b,pos+508)[0]:
             raise ValueError('damaged source sector')
-    for base in (0,32):
+    for base in (0,40):
         for j in range(2):
             k=(base+24+j)*512
             b[k+502:k+506]=title.encode('ascii').ljust(8,b'\0')[4*j:4*j+4]

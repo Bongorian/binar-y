@@ -2,7 +2,7 @@
 #include "machine.h"
 
 typedef union { uint32_t words[128]; uint8_t data[512]; } Sector;
-enum { BANK_SIDE=4*TRACKS, BANK_SECTORS=2*BANK_SIDE };
+enum { BANK_SIDE=6*TRACKS, BANK_SECTORS=2*BANK_SIDE };
 int bank_restore(Machine *m,const Sector *a,const Sector *b);
 int sd_ready(void);
 int sd_column_init(void);

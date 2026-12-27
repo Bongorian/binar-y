@@ -6,7 +6,6 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
     static const char *const pads_text[]={"1/4","1/8","1/16","1/32","GATE","CRUSH","REV","FREEZE","BRAKE","HALF","DOUBLE","BREAK"};
     Surface s=m->play;
     unsigned view=s.page,step=m->step,t=m->track;
-    char name[6];
     static unsigned prev_x,prev_y,mode,oldpad;
     int redraw=first || mode!=s.mode;
     mode=s.mode;
@@ -32,10 +31,10 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
                    touch.phase?"TAP CROSS":m->device.calibrated?"CAL OK":"RAW",HOT);
         night_text(676,42,MONO,touch.down?"DOWN":"UP",WHITE);
         const char *labels[KEY_COUNT]={"Z","X","C","V","D","G","H","N","P","Q","W","A","E","R","J","L","I","Y",
-            "LEFT","RIGHT","UP","ENT","SYM","SHIFT","BACK","-","SOUND","PREV","NEXT","MY",
+            "LEFT","RIGHT","UP","ENT","SYM","SHIFT","BACK","-","SOUND","LIB","GRID","MOT",
             m->model==4?"T":"U",m->model==4?"S":"O",m->model==4?"F":"K",m->model==4?"B":"M",
-            m->model==4?"SP":"DN","DEL",m->model==5?"HIST":"BPM-",m->model==5?"VOL+":"BPM+","HOME","LIST","TOOLS","56",
-            "EIWA","T","F","B","SP","S","VOL-"};
+            m->model==4?"SP":"DN","DEL",m->model==5?"SONG":"BPM-",m->model==5?"VOL+":"BPM+","HOME","FX","PART","56",
+            "VOICE","T","F","B","SP","S","VOL-"};
         for (unsigned j=0;j<(m->model==4?HOME_KEY:KEY_COUNT);++j) {
             int x=11+64*(j%13),y=106+65*(j/13);
             int active=!!(touch.keys&(1ull<<j));
@@ -49,8 +48,8 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
         number(434,402,MONO,touch.x,3,WHITE,NIGHT);
         number(504,402,MONO,touch.y,3,WHITE,NIGHT);
         if (m->model==5) night_text(585,402,MONO,m->column5?"COL 5 ON":"COL 5 OFF",HOT);
-        night_text(24,456,MONO,
-            "ENTER CALIBRATE   DEL RESET XY   X UNIT   BACK EXIT",ASH);
+        guide_row(458,NIGHT,(GuidePair[]){{"ENT","CALIBRATE"},{"DEL","RESET XY"},
+            {"X","UNIT"},{"BACK","EXIT"}},4);
         if (touch.down && !touch.phase) {
             int x=6+(touch.x*841+127)/255,y=473-(touch.y*467+127)/255;
             box(x-6,y-1,13,3,HOT); box(x-1,y-6,3,13,HOT);
@@ -61,14 +60,13 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
         }
         return;
     }
-    const char *output=output_name(out,vol,0,name);
-    night_text(830-width(TEXT,output),44,TEXT,output,WHITE);
+    header_cluster(m,out,vol,0);
     if (view==TOUCH_VIEW) {
         night_text(193,44,TEXT,effects[s.mode],HOT);
         int focus=s.mode==MORPH || s.mode==DUAL_PAD;
         night_text(341,42,MONO,!focus?"MASTER":s.all?"ALL":"TRACK",ASH);
         if (focus && !s.all) number(437,42,MONO,s.focus+1,1,WHITE,NIGHT);
-        night_text(508,42,MONO,s.hold?"HOLD":"RELEASE",WHITE);
+        night_text(472,42,MONO,s.hold?"HOLD":"RELEASE",WHITE);
         unsigned x=30+3*s.x,y=367-s.y;
         if (redraw) box(20,65,814,324,NIGHT);
         else {
@@ -88,15 +86,22 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
         number(250,84,MONO,s.x,3,WHITE,NIGHT);
         night_text(372,84,MONO,axes[s.mode][1],ASH);
         number(606,84,MONO,s.y,3,WHITE,NIGHT);
-        night_text(694,84,MONO,s.mode==MORPH?"B / 1":"SHIFT DUAL",ASH);
+        night_text(694,84,MONO,s.mode==DUAL_PAD?"DUAL ACTIVE":s.mode==MORPH?"B / 1":"SHIFT DUAL",
+                   s.mode==DUAL_PAD?HOT:ASH);
         if (redraw) {
             box(20,391,814,86,NIGHT);
-            for (int i=0;i<8;++i) {
-                char key[]={pad_labels(m,1)[i],0};
-                box(24+i*101,396,33,30,i==s.mode?HOT:WHITE);
-                print(31+i*101,420,TEXT,key,NIGHT,i==s.mode?HOT:WHITE);
-                night_text(24+i*101,451,MONO,effects[i],i==s.mode?HOT:WHITE);
+            // Nine modes, nine tiles: DUAL sits on SHIFT, shown as SH so the
+            // mode is visible and selectable-looking like every other mode.
+            for (int i=0;i<9;++i) {
+                int x=24+i*90;
+                box(x,396,33,30,i==(int)s.mode?HOT:WHITE);
+                if (i<8) {
+                    char key[]={pad_labels(m,1)[i],0};
+                    print(x+7,420,TEXT,key,NIGHT,i==(int)s.mode?HOT:WHITE);
+                } else print(x+4,420,TEXT,"SH",NIGHT,i==(int)s.mode?HOT:WHITE);
+                night_text(x,444,MONO,effects[i],i==(int)s.mode?HOT:WHITE);
             }
+            night_text(24,465,SMALL,"PAD MODE   C ALL   ENTER HOLD   L/R X   Z/X Y   BACK EXIT",ASH);
         }
     } else if (view==ALTER_VIEW) {
         night_text(211,44,MONO,"HOLD PAD   /   DEL RESET",ASH);
@@ -122,7 +127,7 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
         if (view==BIT_VIEW && s.op>=9) number(356,42,MONO,s.op-8,2,WHITE,NIGHT);
         night_text(421,42,MONO,"T",ASH);
         number(451,42,MONO,t+1,1,WHITE,NIGHT);
-        night_text(516,42,MONO,s.audition?"AUDITION":m->playing?"LIVE":"DRAFT",ASH);
+        night_text(466,42,MONO,s.audition?"AUDITION":m->playing?"LIVE":"DRAFT",ASH);
         int dual=view==DUAL_VIEW;
         box(24,68,806,337,NIGHT);
         night_text(24,103,MONO,view==GHOST_VIEW?"SOURCE   /   OTHER SIDE":dual?"0   /   1":"INPUT   /   OUTPUT",ASH);
@@ -148,14 +153,13 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol) {
         }
         box(24,413,806,49,NIGHT);
         if (m->column5) {
-            if (s.audition) guide_at(24,445,"SPACE","STOP",NIGHT);
-            else {
-                guide_at(24,445,"L/R",dual?"VALUE":"OP",NIGHT);
-                guide_at(192,445,"C",dual?"FILL":view==GHOST_VIEW?"SEED":"APPLY",NIGHT);
-                if (m->playing) guide_at(351,445,"DEL","RESET",NIGHT);
-                else guide_at(351,445,"ENT",view==GHOST_VIEW?"REPLACE":"KEEP",NIGHT);
-            }
-            guide_at(631,445,"BACK","EXIT",NIGHT);
+            if (s.audition) guide_at(24,458,"SPACE","STOP",NIGHT);
+            else guide_row(458,NIGHT,(GuidePair[]){
+                {"L/R",dual?"VALUE":"OP"},
+                {"C",dual?"FILL":view==GHOST_VIEW?"SEED":"APPLY"},
+                {m->playing?"DEL":"ENT",m->playing?"RESET":view==GHOST_VIEW?"REPLACE":"KEEP"},
+                {"BACK","EXIT"}},4);
+            if (s.audition) guide_at(631,458,"BACK","EXIT",NIGHT);
         } else night_text(24,446,MONO,s.audition?"LISTEN STOP   /   BACK":m->playing?"C APPLY   DEL RESET   BACK RETURN":
                    dual?"L/R VALUE   C FILL   LISTEN   ENTER KEEP   BACK":
                    view==GHOST_VIEW?"L/R TYPE   C SEED   LISTEN   ENTER REPLACE OTHER   BACK":

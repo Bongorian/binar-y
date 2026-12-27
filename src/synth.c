@@ -46,6 +46,31 @@ static int white(Voice *v) {
     return (int)(n>>20)-2048;
 }
 
+// FORMAT 15 patch DECAY: exponential fall across the gate, indexed by
+// gate progress in sixteenths. Returns a 0..256 multiplier.
+static unsigned decay_scale(unsigned decay,unsigned tick,unsigned total) {
+    static const uint16_t fall[15][17]={
+        {256,249,242,235,229,222,216,210,204,199,193,188,183,178,173,168,163},
+        {256,242,229,216,204,193,183,173,163,154,146,138,130,123,116,110,104},
+        {256,235,216,199,183,168,154,142,130,120,110,101,93,85,79,72,66},
+        {256,229,204,183,163,146,130,116,104,93,83,74,66,59,53,47,42},
+        {256,222,193,168,146,127,110,96,83,72,63,55,47,41,36,31,27},
+        {256,216,183,154,130,110,93,79,66,56,47,40,34,29,24,20,17},
+        {256,210,173,142,116,96,79,65,53,44,36,29,24,20,16,13,11},
+        {256,204,163,130,104,83,66,53,42,34,27,22,17,14,11,9,7},
+        {256,199,154,120,93,72,56,44,34,26,20,16,12,10,7,6,4},
+        {256,193,146,110,83,63,47,36,27,20,15,12,9,7,5,4,3},
+        {256,188,138,101,74,55,40,29,22,16,12,9,6,5,3,2,2},
+        {256,183,130,93,66,47,34,24,17,12,9,6,4,3,2,2,1},
+        {256,178,123,85,59,41,29,20,14,10,7,5,3,2,2,1,1},
+        {256,173,116,79,53,36,24,16,11,7,5,3,2,2,1,1,0},
+        {256,168,110,72,47,31,20,13,9,6,4,2,2,1,1,0,0},
+    };
+    unsigned progress=total?((uint64_t)tick<<4)/total:16;
+    if (progress>16) progress=16;
+    return fall[decay-1][progress];
+}
+
 static inline __attribute__((always_inline))
 int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned tick,unsigned remaining) {
     int x;
@@ -81,6 +106,19 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         x=round_wave(v->phase)+(triangle(v->mod)>>1);
         level=8192+(v->sweep>>1);
         break;
+    case WTAB: {
+        // User wavetable: 32 points, linear interpolation, latched table.
+        // A NULL table (previews without a machine) falls back to sine.
+        static const int8_t sine[WAVE_POINTS]={
+            0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25,
+            0,-25,-49,-71,-90,-106,-117,-125,-127,-125,-117,-106,-90,-71,-49,-25};
+        const int8_t *tab=v->wave?v->wave:sine;
+        v->phase+=d;
+        unsigned i=v->phase>>27,f=(v->phase>>11)&0xffff;
+        int a=tab[i],b=tab[(i+1)&(WAVE_POINTS-1)];
+        x=(a+(((b-a)*(int)f)>>16))<<4;
+        break;
+    }
     case BEND: {
         // Fast exponential pitch dive. Shift before multiplying to keep 32 bits.
         uint32_t bend=(d>>16)*v->sweep;
@@ -287,6 +325,9 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
     if (level<env) env=level;
     unsigned release=(remaining>>1)<<v->ramp;
     if (release<env) env=release;
+    // Patch DECAY (FORMAT 15): an exponential fall across the gate itself.
+    // decay 0 keeps the legacy absolute-tick curves above untouched.
+    if (v->decay) env=(env*decay_scale(v->decay,tick,tick+remaining))>>8;
     return (x*(int)env)>>16;
 }
 
@@ -315,10 +356,13 @@ int pcm_point(Voice *v,Patch p,unsigned rate,unsigned tick,unsigned end) {
     if (len-idx<32) x=(x*(int)(len-idx))>>5;
     unsigned fade=14-v->ramp;
     if (end-tick<(1u<<fade)) x=(x*(int)(end-tick))>>fade;
+    if (v->decay && end!=UINT32_MAX) x=(x*(int)decay_scale(v->decay,tick,end))>>8;
     return x;
 }
 
 int synth(Voice *v,const Patch *p,unsigned note,unsigned tick) {
+    v->decay=p->decay;
+    if (!v->color) v->color=p->color;
     unsigned end=75000u*gate_units(*p);
     if (tick>=end && (!is_pcm(p->tone) || p->gate)) return 0;
     if (is_pcm(p->tone))
@@ -451,6 +495,8 @@ HOT_LOOP void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned
     // is in OCRAM, so oscillator and filter updates stay off the LCD bus.
     Voice local=m->voice[track];
     Voice *v=&local;
+    v->decay=p.decay;
+    if (p.tone==WTAB) v->wave=m->waves[p.color&(WAVES-1)];
     unsigned stride=2*m->bpm,clock=m->step*STEP_TICKS+h->origin+tick;
     unsigned end=h->gate_unit*gate_units(p);
     if (end>h->duration) end=h->duration;
@@ -489,7 +535,7 @@ void factory_kit(void) {
     for (unsigned i=0;i<PCM_COUNT;i++) {
         Voice v;
         voice_reset(&v);
-        Patch p={tones[i],i==3?2:i==0?0:1,6,0,0};
+        Patch p={tones[i],i==3?2:i==0?0:1,6,0,0,0,0};
         unsigned n=i==3?1024:4096;
         for (unsigned j=0;j<n;j++) {
             int x=synth(&v,&p,notes[i],j*144);

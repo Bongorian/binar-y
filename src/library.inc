@@ -1,10 +1,10 @@
 // Keyboard titles are capped at eight printable, atlas-backed characters.
 Library library;
 const Preset factory_preset[8]={
-    {"PILE",{KICK,0,12,1,5}}, {"BRINE",{REES,0,13,2,0}},
-    {"CLANG",{BELL,1,11,1,3}}, {"SWARM",{RAZR,0,14,1,6}},
-    {"NEEDLE",{PING,2,10,2,2}}, {"THORN",{ACID,1,12,3,4}},
-    {"MOUTH",{VOW,1,9,1,7}}, {"SHEAR",{RUST,0,15,7,3}}
+    {"PILE",{KICK,0,12,1,5,0,0}}, {"BRINE",{REES,0,13,2,0,0,0}},
+    {"CLANG",{BELL,1,11,1,3,0,0}}, {"SWARM",{RAZR,0,14,1,6,0,0}},
+    {"NEEDLE",{PING,2,10,2,2,0,0}}, {"THORN",{ACID,1,12,3,4,0,0}},
+    {"MOUTH",{VOW,1,9,1,7,0,0}}, {"SHEAR",{RUST,0,15,7,3,0,0}}
 };
 
 static char title_char(uint64_t key) {
@@ -105,7 +105,7 @@ int library_touch(Machine *m,unsigned x,unsigned y,int edge) {
         if (y>=425 && x<210) { library_key(m,BUTTON(BACK)); return 1; }
         return 0; // Destructive commands always require the physical Enter key.
     }
-    if (y<65 && x<852) { l->page=x/213?x/213:DEMO_VIEW; if (l->page==DEMO_VIEW) l->index&=3; }
+    if (y<65 && x<528) { l->page=x/132?x/132:DEMO_VIEW; if (l->page==DEMO_VIEW) l->index&=3; }
     else if (x>=24 && x<403 && y>=88 && y<408) l->index=(y-88)/(l->page==DEMO_VIEW?80:40);
     else return 0;
     l->message=LIB_OK;

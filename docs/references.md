@@ -47,5 +47,6 @@
 | U-Boot | Wolfgang Denk ほか U-Boot の作者、Takumi Sueda ほか u-boot-brain の寄与者。機種別の初期化と SD 起動 | [GPL v2。ファイルごとの条件は上流の表示に従う](https://github.com/brain-hackers/u-boot-brain/blob/e8fc0d0cf39d9cd06245ef1777d1cf54258e5cb6/Licenses/README)。SD の `licenses/gpl-2.txt`、変更済みソース内の `Licenses/` |
 | DTB と対応する DTS・ヘッダー | Freescale Semiconductor、Lothar Waßmann ほか Linux の作者、Brain Hackers、kitazaki。i.MX28 と各機種のデバイス定義、音声ノードの差分 | GPL-2.0-or-later の DTS、GPL-2.0-only のヘッダー、GPL-2.0 または MIT の IRQ ヘッダー、Linux-syscall-note 付きの入力定義。対応ソースのファイルヘッダーと `dts/LICENSES/` |
 | 画面用ビットマップ字形 | Google と Red Hat の Liberation Sans / Mono。binar-y 用に字形を抽出・量子化 | [SIL OFL 1.1](font-license.txt)。[`src/type.inc`](../src/type.inc) の字形データと SD の `licenses/font.txt` |
+| libgcc（実行時ライブラリ） | Free Software Foundation と GCC の寄与者。ARM GNU Toolchain 13.2.1 の libgcc から、除算・剰余（`__aeabi_idiv`、`__aeabi_ldivmod`、`__udivmoddi4` など）とビット数カウント（`__clzsi2` など）のルーチンをリンク | GPLv3 以降 + [GCC Runtime Library Exception 3.1](https://gcc.gnu.org/onlinedocs/libgcc/Runtime-Library-Exception.html)。例外により、独立モジュールである binar-y 本体のライセンス条件は変わらない。収録ルーチンはリンクマップ `build/brain.map` で確認できる |
 
 SD のソース構成と再生成は [起動部品と対応ソース](boot-sources.md)、レジスタと根拠行は [調査記録](research.md) を参照。

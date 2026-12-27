@@ -42,6 +42,10 @@ static void color_patch(Machine *m,unsigned t,Pattern *p,const Playhead *h,Patch
         { d=s->x>>4; patch->drive+=((15-patch->drive)*s->y+128)>>8; }
     m->voice[t].color=d;
     m->voice[t].backwards=is_pcm(patch->tone) && d>=8;
+    // A patch COLOR seeds the voice colour only when no DUAL/performance
+    // colour is active; it never engages reverse playback or the drive /
+    // crush morph above, which stay performance-only.
+    if (!d && patch->color) m->voice[t].color=patch->color;
     if (!d) return;
     unsigned tone=patch->tone;
     patch->drive+=((15-patch->drive)*d+7)/15;
@@ -204,8 +208,10 @@ int instrument_key(Machine *m,uint64_t k,int off) {
     }
     if (k==1u<<BACK) { instrument_reset(m); return 1; }
     if (k==1u<<MUTE_TRACK) {
-        open_page(m,m->playing?(s->page==BIT_VIEW?TOUCH_VIEW:s->page+1):
-                  (s->page==DUAL_VIEW?BIT_VIEW:s->page+1));
+        // Never cycle into TEST_VIEW: it is a diagnostic page, reachable
+        // only from the PERF menu. Wrap DUAL back to BIT on both paths.
+        open_page(m,s->page==DUAL_VIEW?BIT_VIEW:
+                  m->playing && s->page==BIT_VIEW?TOUCH_VIEW:s->page+1);
         return 1;
     }
     int i=pad_index(m,k);
@@ -237,6 +243,7 @@ int instrument_key(Machine *m,uint64_t k,int off) {
     } else if (s->page==GHOST_VIEW) {
         if (dir) s->op=(s->op+dir+6)%6;
         if (k==1u<<C) ++s->seed;
+        if (k==1ull<<ERASE) { s->op=0; s->seed=0; } // DEL RESET, as guided.
         ghost(m);
     } else if (s->page==DUAL_VIEW) {
         if (i>=0) s->op=i;
@@ -273,6 +280,16 @@ int instrument_touch(Machine *m,unsigned x,unsigned y,int down) {
         unsigned bit=1u<<(x>>4);
         if (!!(s->mask&bit)==(y>=128)) return 0;
         write_bits(m,y>=128?s->mask|bit:s->mask&~bit);
+    } else if (s->page==GHOST_VIEW && down) {
+        // Same geometry as BIT: lower half sets the step, upper clears it.
+        // Edits land on the draft and persist until the next ghost key op.
+        unsigned i=x>>4;
+        if (i<16 && !!(s->mask&(1u<<i))!=(y>=128)) {
+            Pattern *p=&s->draft;
+            p->note[i]=y>=128?(p->note[i]?p->note[i]:1):0;
+            s->mask=bits_of(p);
+            p->locks&=s->mask;
+        }
     }
     return 1;
 }

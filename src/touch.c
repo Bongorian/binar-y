@@ -70,12 +70,12 @@ static int sample(Machine *m,int down) {
     if (!edge && dist(x,touch.x)<2 && dist(y,touch.y)<2) return 0;
     touch.x=x; touch.y=y;
     if (m->diag_exit) return edge && y>=210?3:0;
+    if (edge && m->play.page!=TEST_VIEW) {
+        int hit=header_out_hit((x*854)>>8,((255-y)*480)>>8);
+        if (hit) { origin=~0u; return hit; }
+    }
     if (m->home && library.page) return library_touch(m,(x*854)>>8,((255-y)*480)>>8,edge);
     if (m->sampler.open) return sample_touch(m,(x*854)>>8,((255-y)*480)>>8,edge);
-    if (edge && output_strip(m)) {
-        int route=route_hit((x*854)>>8,((255-y)*480)>>8);
-        if (route) { origin=~0u; return route; }
-    }
     if (!m->play.page) return stage_touch(m,(x*854)>>8,((255-y)*480)>>8,edge);
     // Convert panel units to the painted controls. Touch-down on a mode
     // label selects it without applying the bottom-right corner of the pad.
@@ -101,8 +101,13 @@ static int sample(Machine *m,int down) {
 // Foreground state machine. Never spin waiting for ADC completion.
 int touch_poll(Machine *m,unsigned now) {
     unsigned page=m->play.page;
+    // The touch surface set is the long-standing one: the ADC state
+    // machine only ever ran on these screens. (An attempt to widen it
+    // to HOME / VOICE / MOTION / ROUTE / WAVE coincided with a device
+    // freeze on 2026-12-27 and was reverted; the header output tap
+    // works on the screens in this set, the volume keys everywhere.)
     int surface=!page && (!m->home || library.page) && !m->motion_page && !m->route_page &&
-        ((m->playing && m->studio!=1) || (!m->playing && (output_strip(m) || grid_touchable(m) || m->tone_pick || library.page || m->scene_pick || m->sampler.open ||
+        ((m->playing && m->studio!=1) || (!m->playing && (grid_touchable(m) || m->tone_pick || library.page || m->scene_pick || m->sampler.open ||
              (m->column5 && (m->flow.page || (m->song.mode && m->song.length && !m->bits))))));
     if (!m->diag_exit && !surface && page!=TEST_VIEW && page!=ALTER_VIEW && page!=TOUCH_VIEW && page!=BIT_VIEW && page!=DUAL_VIEW) {
         if (state) close_touch();
@@ -126,7 +131,7 @@ int touch_poll(Machine *m,unsigned now) {
         int down=REG(ADC+0x40)&1;
         // A resistive contact can briefly open during a glide. Require a
         // sustained release only on performance surfaces, never calibration.
-        if ((m->playing || output_strip(m) || m->flow.beat || m->flow.page==DRAW_VIEW) && touch.down && !down && page!=TEST_VIEW) {
+        if ((m->playing || grid_touchable(m) || m->flow.beat || m->flow.page==DRAW_VIEW) && touch.down && !down && page!=TEST_VIEW) {
             if (!missing) { gap_start=now; missing=1; }
             if (now-gap_start<16000) { state=1; then=now; return 0; }
         }

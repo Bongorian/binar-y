@@ -16,8 +16,14 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
             number(346,100,MONO,n*1000/22050,1,ASH,NIGHT);
             night_text(358,100,MONO,"MS",ASH);
         }
-        night_text(442,100,MONO,p.flags&REVERSE_CUT?"REVERSE ON":"REVERSE OFF",p.flags&REVERSE_CUT?HOT:ASH);
-        night_text(640,100,MONO,draw?"SHIFT   PCM":"SHIFT   DRAW",WHITE);
+        // Both header toggles are touchable: draw them as chips so they
+        // read as buttons, not as status text (L5 hidden-touch fix).
+        const char *rev=p.flags&REVERSE_CUT?"REVERSE ON":"REVERSE OFF";
+        box(436,76,width(MONO,rev)+16,32,WHITE);
+        print(444,100,MONO,rev,p.flags&REVERSE_CUT?HOT:NIGHT,WHITE);
+        const char *tog=draw?"SHIFT PCM":"SHIFT DRAW";
+        box(634,76,width(MONO,tog)+16,32,WHITE);
+        print(642,100,MONO,tog,NIGHT,WHITE);
     }
     box(0,0,854,62,NIGHT); box(24,60,806,2,TRACK);
     nav(NAV_SAMPLE,"SAMPLE");
@@ -26,9 +32,7 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
     const char *title=s->message?msg[s->message]:s->take || (mic_slots&(1u<<s->slot))?"MIC RAM":
         "EDIT";
     night_text(333,43,MONO,title,s->message?HOT:ASH);
-    char oname[6];
-    const char *output=output_name(out,vol,fault,oname);
-    night_text(830-width(TEXT,output),44,TEXT,output,WHITE);
+    header_cluster(m,out,vol,fault);
     if (draw) {
         for (unsigned i=0;i<32;i++) {
             unsigned v=sample_point(&p,i);
@@ -61,16 +65,24 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
     }
     const char *fields[]={"START","END","IN MS","OUT MS","GAIN"};
     const unsigned values[]={p.start,end,p.attack*32*1000/22050,p.release*32*1000/22050,p.gain?p.gain:100};
-    for (unsigned j=0;j<5;j++) {
+    if (draw) {
+        // The five cut fields do not exist in DRAW: one band says what is
+        // being edited instead of showing five dead boxes.
+        box(27,326,797,73,HOT);
+        print(39,351,MONO,"DRAW",INK,HOT);
+        print(39,389,TEXT,"32 POINTS",INK,HOT);
+        print(400,389,MONO,"DRAG TO DRAW",INK,HOT);
+    } else for (unsigned j=0;j<5;j++) {
         int x=27+160*j,sel=s->field==j;
         unsigned bg=sel?HOT:TRACK;
         box(x,326,157,73,bg);
         print(x+12,351,MONO,fields[j],sel?INK:ASH,bg);
         number(x+143,389,TEXT,values[j],1,sel?INK:WHITE,bg);
     }
-    box(0,405,854,75,NIGHT);
-    night_text(27,432,MONO,draw?"Z INVERT     X DOUBLE     C SMOOTH     DEL RESET":
-        "TAP FIELD THEN DRAG     L/R FINE     P MIC     DEL RESET",ASH);
-    guide_at(27,466,"SYM","TEST",NIGHT); guide_at(264,466,"ENT","USE",NIGHT); guide_at(520,466,"BACK","CANCEL",NIGHT);
+    box(0,422,854,58,NIGHT);
+    if (draw) guide_row(458,NIGHT,(GuidePair[]){{"Z","FLIP"},{"X","DOUBLE"},
+        {"C","SMOOTH"},{"R","REV"},{"ENT","USE"},{"BACK","CANCEL"}},6);
+    else guide_row(458,NIGHT,(GuidePair[]){{"U/D","FIELD"},{"L/R","FINE"},
+        {"R","REV"},{"SYM","PLAY"},{"ENT","USE"},{"BACK","CANCEL"}},6);
     lasttake=s->take; lastslot=s->slot; prior_flags=p.flags; lastfield=s->field;
 }

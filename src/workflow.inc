@@ -79,7 +79,7 @@ static void take_apply(Machine *m,int append) {
     Workflow *w=&m->flow;
     if (!w->count) return;
     unsigned base=append?m->song.length:0;
-    if (w->count+base>SONG_ROWS) { w->error=3; return; }
+    if (w->count+base>SONG_ROWS) { w->error=3; w->confirm=0; return; }
     snapshot(&m->undo,m,m->track);
     m->history=1;
     if (!append) m->song=(Song){.loop=1};
@@ -289,8 +289,20 @@ static int flow_key(Machine *m,uint64_t k) {
         return 1;
     }
     if (w->page==TAKE_VIEW) {
-        if (k==FK(BACK)) *w=(Workflow){0};
-        else if (k==FK(ENTER) || k==FK(A)) take_apply(m,k==FK(A));
+        if (k==FK(BACK)) {
+            // With a replace armed, BACK first cancels the arm; only an
+            // unarmed BACK discards the take.
+            if (w->confirm) w->confirm=0;
+            else *w=(Workflow){0};
+        }
+        else if (k==FK(ENTER)) {
+            // Replacing the whole song is the one destructive primary-key
+            // action in the flow pages: the first ENTER arms it, the
+            // second applies. APPEND (A) stays single-press.
+            if (w->confirm) take_apply(m,0);
+            else w->confirm=1;
+        }
+        else if (k==FK(A)) take_apply(m,1);
         else if (k==FK(RIGHT) && w->bar+8<w->count) w->bar+=8;
         else if (k==FK(LEFT) && w->bar>=8) w->bar-=8;
         return 1;

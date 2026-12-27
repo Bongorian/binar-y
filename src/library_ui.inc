@@ -1,33 +1,38 @@
-static void library_view(Machine *m) {
+static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault) {
     const Library *l=&library;
     unsigned id=l->index;
     int demo=l->page==DEMO_VIEW,song=demo || l->page==FILES_VIEW,factory=l->page==FACTORY_VIEW;
     const Preset *patch=factory?factory_preset:library.user;
     const SongFile *f=l->file+id+(demo?9:0);
-    const char *titles[]={"DEMOS","SONGS","USER TONES","FACTORY"};
+    const char *titles[]={"DEMOS","SONGS","TONES","FACTORY"};
     box(0,0,WIDTH,HEIGHT,NIGHT);
     for (int j=0;j<4;j++) {
-        int sel=(l->page%4)==j,x=j*213;
-        night_text(x+26,44,TEXT,titles[j],sel?WHITE:PAST);
-        box(x+24,62,167,sel?4:1,sel?HOT:TRACK);
+        int sel=(l->page%4)==j,x=j*132;
+        night_text(x+16,44,TEXT,titles[j],sel?WHITE:PAST);
+        box(x+14,62,104,sel?4:1,sel?HOT:TRACK);
     }
+    header_cluster(m,out,vol,fault);
+    // Two-face grammar (M6): the list lives on the paper face, the detail
+    // on the dark face, like GRID / VOICE / the pickers. The tab band
+    // stays dark across the top, acting as the header.
+    box(0,70,427,354,BG);
     if (demo) {
         const char *style[]={"FOUR FLOOR   /   ACID","5 AGAINST 16   /   METAL","HARD SYNC   /   BREAKS","HALF TIME   /   DUB"};
         for (unsigned j=0;j<4;j++) {
-            int y=88+j*80,sel=j==id,bg=sel?HOT:DECK;
+            int y=88+j*80,sel=j==id,bg=sel?HOT:LINE;
             box(24,y,379,74,bg);
             number(69,y+32,TEXT,j+1,2,sel?INK:HOT,bg);
-            print(94,y+32,TEXT,l->file[9+j].ready?l->file[9+j].name:"NO FILE",sel?INK:WHITE,bg);
-            print(94,y+59,MONO,style[j],sel?INK:ASH,bg);
+            print(94,y+32,TEXT,l->file[9+j].ready?l->file[9+j].name:"NO FILE",sel?INK:INK,bg);
+            print(94,y+59,MONO,style[j],sel?INK:DIM,bg);
         }
     } else for (unsigned j=0;j<8;j++) {
-        int sel=j==id,y=88+40*j,bg=sel?HOT:NIGHT;
+        int sel=j==id,y=88+40*j,bg=sel?HOT:BG;
         const char *name=song?l->file[j].name:patch[j].name;
         int valid=song?l->file[j].ready:factory || l->patch_ready;
         box(24,y,379,38,bg);
-        number(64,y+26,MONO,j+1,2,sel?NIGHT:ASH,bg);
-        print(91,y+28,TEXT,!valid?"--":*name?name:"EMPTY",sel?NIGHT:*name?WHITE:PAST,bg);
-        int c=sel?NIGHT:ASH;
+        number(64,y+26,MONO,j+1,2,sel?NIGHT:DIM,bg);
+        print(91,y+28,TEXT,!valid?"--":*name?name:"EMPTY",sel?NIGHT:*name?INK:DIM,bg);
+        int c=sel?NIGHT:DIM;
         if (valid && *name) {
             if (song) number(384,y+26,MONO,l->file[j].bpm,3,c,bg);
             else print(337,y+26,MONO,voices[patch[j].patch.tone],c,bg);
@@ -77,7 +82,8 @@ static void library_view(Machine *m) {
         Patch p=*name?patch[id].patch:*patch_at(current(m),m->cursor);
         night_text(454,115,TEXT,voices[p.tone],WHITE);
         night_text(624,114,MONO,*name?"PRESET":"CURRENT TONE",ASH);
-        scope(452,1,p,1);
+        static const Pattern plain; // Presets preview dry: no pattern filter.
+        scope(452,1,&plain,p,1,0);
         const char *field[]={"OCT","DRIVE","CRUSH","GATE"};
         unsigned value[]={p.octave+2,p.drive,p.crush,gate_units(p)};
         for (int j=0;j<4;j++) {
@@ -91,10 +97,12 @@ static void library_view(Machine *m) {
     }
     box(24,424,806,1,TRACK);
     const char *msg[]={"","SAVED","EMPTY","SD ERROR","NO FILE","LOCKED","NO SAMPLE"};
-    guide(24,"BACK","");
-    if (l->message) night_text(159,459,MONO,msg[l->message],HOT);
+    // While a read or write runs, keys are ignored: do not guide BACK.
+    // House order: the primary action first, BACK after it.
+    if (!l->action) guide(159,"BACK","");
+    if (l->message) night_text(300,459,MONO,msg[l->message],HOT);
     else if (!l->mode && !l->action) {
-        guide(159,"ENTER",song?"LOAD":"APPLY");
+        guide(24,"ENT",song?"LOAD":"APPLY");
         if (!factory && !demo) guide(407,"X","SAVE AS");
         if (song && !demo) guide(653,"C","NEW");
     }

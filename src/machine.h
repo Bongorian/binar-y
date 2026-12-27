@@ -9,22 +9,30 @@ enum { PCM_COUNT=8, PCM_POINTS=32768 };
 extern int16_t pcm_data[PCM_COUNT][PCM_POINTS];
 extern uint32_t pcm_length[PCM_COUNT];
 extern int kit_error;
-enum { EXTRA=TONES+PCM_COUNT, VOW=EXTRA, BELL, RAZR, PING, MODELS };
+enum { EXTRA=TONES+PCM_COUNT, VOW=EXTRA, BELL, RAZR, PING, WTAB, MODELS };
+enum { WAVES=8, WAVE_POINTS=32 };
 static inline int is_pcm(unsigned tone) { return tone>=TONES && tone<EXTRA; }
 static inline unsigned max_crush(unsigned tone) { return tone< TONES?15:tone<EXTRA?7:3; }
 void factory_kit(void);
 extern int kit_factory;
 typedef struct {
     uint8_t tone, octave, drive, crush, gate; // gate 0 is full length, 1..7 are eighths
+    uint8_t decay, color; // FORMAT 15 extension page; 0 = legacy behaviour
 } Patch;
 static inline uint32_t patch_code(Patch p) {
-    // Octave tag 3 in the PCM range leaves 13 bits for 4 extra models.
+    // Extra models pack tone and octave jointly: (tone-EXTRA)*3+octave in
+    // 4 bits (0..14; 15 is invalid) leaves room for five extra models.
     if (p.tone>=EXTRA)
-        return 0x18003u|((p.tone-EXTRA)<<2)|(p.octave<<4)|(p.drive<<6)|(p.crush<<10)|(p.gate<<12);
+        return 0x18003u|(((p.tone-EXTRA)*3+p.octave)<<2)|(p.drive<<6)|(p.crush<<10)|(p.gate<<12);
     // PCM uses the reserved octave tag with a 3-bit CRUSH control.
     if (p.tone>=TONES)
         return 3|(p.drive<<2)|(p.crush<<6)|(p.gate<<9)|((p.tone-TONES)<<12)|(p.octave<<15);
     return p.octave|(p.drive<<2)|(p.crush<<6)|(p.gate<<10)|(p.tone<<13);
+}
+// Identity including the FORMAT 15 extension fields. patch_code() stays
+// the 17-bit body encoding; dirty checks and copy comparisons use this.
+static inline uint32_t patch_id(Patch p) {
+    return patch_code(p)|((uint32_t)p.decay<<17)|((uint32_t)p.color<<21);
 }
 typedef struct {
     uint32_t phase, mod, noise, sweep;
@@ -33,6 +41,8 @@ typedef struct {
     int32_t delta;
     int32_t lp, bp, freq;
     uint8_t divider, ramp, backwards, color;
+    uint8_t decay; // patch DECAY latched for this voice (0 = legacy curve)
+    const int8_t *wave; // WAVE model table, latched at trigger (NULL = sine)
     Patch tail;
     uint8_t left, tail_note, tail_slot, tail_velocity;
 } Voice;
@@ -51,7 +61,7 @@ static inline unsigned side_at(const Entry *e,unsigned t,unsigned bar) {
     return 2*p.pair+((p.sides>>(bar&7))&1);
 }
 static inline unsigned gate_units(Patch p) { return p.gate?p.gate:8; }
-enum field { MODEL, OCTAVE, GATE, DRIVE, CRUSH, LEVEL, FIELDS };
+enum field { MODEL, OCTAVE, GATE, DRIVE, CRUSH, VDECAY, VCOLOR, VTYPE, VCUT, VRES, LEVEL, FIELDS };
 typedef struct {
     Entry row[SONG_ROWS];
     uint8_t length, loop, mode, pos, pass, ended;
@@ -199,7 +209,7 @@ enum { PEN_NOTE, PEN_GATE, PEN_FILTER, PEN_MOD, PEN_CHANCE, PEN_REPEAT, PEN_SEND
 typedef struct {
     uint8_t page, linked, bar, lane, drag, old, previous, error;
     uint8_t fine, anchor, detail; uint16_t anchor_y;
-    uint8_t armed, count, full, skip, beat, add, last, saved;
+    uint8_t armed, count, full, skip, beat, add, last, saved, confirm;
     struct { uint8_t scene,bars; } run[SONG_ROWS];
 } Workflow;
 typedef struct {
@@ -211,6 +221,8 @@ typedef struct {
     uint32_t tick;
     Song song;
     uint8_t studio, sound_page, field, bits, bit;
+    uint8_t wave_page, wave_pos, wave_no; // WAVE editor: open, cursor, bank slot
+    int8_t waves[WAVES][WAVE_POINTS]; // user wavetable bank (FORMAT 16 page)
     uint8_t scene_pick, tone_pick, home, column5;
     Scenes scenes;
     Routing routing;
@@ -238,16 +250,23 @@ typedef struct {
     Workflow flow;
 } Machine;
 
-enum { ROUTE_X=586, ROUTE_W=84, TAP_HP=4, TAP_MUTE, TAP_SPK };
-static inline int route_hit(unsigned x,unsigned y) {
-    if (x<ROUTE_X || x>=ROUTE_X+3*ROUTE_W || y<6 || y>=62) return 0;
-    unsigned dx=x-ROUTE_X;
-    return dx%ROUTE_W<80 ? TAP_HP+dx/ROUTE_W : 0;
+enum { TAP_OUT=4 };
+// The header output cluster (BPM divider at x=696, readout ending at
+// x=830) is a touch target on every screen: a tap there cycles the
+// output HP -> SPK -> OFF. See header_cluster in ui.c.
+static inline int header_out_hit(unsigned x,unsigned y) {
+    return x>=700 && y<62 ? TAP_OUT : 0;
 }
-static inline int output_strip(const Machine *m) {
-    return m->column5 && !m->playing && !m->home && !m->flow.page && !m->play.page &&
-        !m->song.ended && !m->motion_page && !m->route_page && !m->tone_pick &&
-        !m->scene_pick && !m->sound_page && !m->bits && !m->sampler.open;
+// SHIFT macro chords (tempo, undo) are recognised on the HELD key mask,
+// never on the edge mask: a natural chord press edges SHIFT first and
+// the second key a moment later, so the edge mask never holds both
+// bits at once. main.c tests the held mask with this predicate and
+// hands the whole chord to panel_key.
+static inline int macro_chord(uint64_t held) {
+    uint64_t shift=1ull<<SHIFT;
+    return held==(shift|(1ull<<UP)) || held==(shift|(1ull<<SPACE_OR_DOWN)) ||
+        held==(shift|(1ull<<G)) || held==(shift|(1ull<<H)) ||
+        held==(shift|(1ull<<BACK));
 }
 static inline int grid_touchable(const Machine *m) {
     return m->column5 && !m->playing && !m->song.mode && !m->studio && !m->home &&
@@ -287,7 +306,9 @@ int touch_poll(Machine *m,unsigned now);
 int stage_touch(Machine *m,unsigned x,unsigned y,int edge);
 static inline unsigned tone_cell(unsigned bank,unsigned side,unsigned row) {
     if (bank==1) return side*8+row;
-    return row<4?TONES+4*side+row:EXTRA+2*side+row-4;
+    if (row<4) return TONES+4*side+row;
+    if (row<6) return EXTRA+2*side+row-4;
+    return WTAB; // shared bottom cell: the user wavetable model
 }
 typedef struct {
     unsigned hits[8], applied, last, flips, flip_mask, touches, tap, bars, bad;
@@ -332,6 +353,7 @@ void sample_key(Machine *m,uint64_t key,int off);
 int sample_touch(Machine *m,unsigned x,unsigned y,int edge);
 unsigned stage_input(Machine *m,uint64_t down);
 void machine_init(Machine *m);
+void wave_defaults(Machine *m);
 void edit(Machine *m, unsigned pressed);
 uint32_t frame(Machine *m);
 void voice_reset(Voice *v);

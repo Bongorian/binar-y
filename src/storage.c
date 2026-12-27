@@ -28,14 +28,18 @@ static uint32_t crc32(const uint8_t *p,unsigned n) {
 static uint32_t checksum(const uint8_t *p) { return crc32(p,508); }
 
 static Patch unpack(unsigned bits) {
-    if ((bits&0x18003)==0x18003 && ((bits>>4)&3)!=3)
-        return (Patch){EXTRA+((bits>>2)&3),(bits>>4)&3,(bits>>6)&15,(bits>>10)&3,(bits>>12)&7};
+    if ((bits&0x18003)==0x18003) {
+        unsigned idx=(bits>>2)&15;
+        // idx 15 is invalid: report octave 3 so valid() rejects the page.
+        if (idx>14) return (Patch){MODELS,3,0,0,0,0,0};
+        return (Patch){EXTRA+idx/3,idx%3,(bits>>6)&15,(bits>>10)&3,(bits>>12)&7,0,0};
+    }
     if ((bits&3)==3)
-        return (Patch){TONES+((bits>>12)&7),bits>>15,(bits>>2)&15,(bits>>6)&7,(bits>>9)&7};
-    return (Patch){bits>>13,bits&3,(bits>>2)&15,(bits>>6)&15,(bits>>10)&7};
+        return (Patch){TONES+((bits>>12)&7),bits>>15,(bits>>2)&15,(bits>>6)&7,(bits>>9)&7,0,0};
+    return (Patch){bits>>13,bits&3,(bits>>2)&15,(bits>>6)&15,(bits>>10)&7,0,0};
 }
 
-enum { FORMAT=14, UNLOCKED=0x1ffff, PAGES=BANK_SECTORS, HEADER=16, STRIDE=44, ORDER=HEADER+STRIDE*SLOTS };
+enum { FORMAT=16, UNLOCKED=0x1ffff, PAGES=BANK_SECTORS, HEADER=16, STRIDE=44, ORDER=HEADER+STRIDE*SLOTS };
 enum { SCENE=ORDER+2+2*SONG_ROWS };
 _Static_assert(SCENE+10==508 && SCENES==TRACKS,"one scene per sector");
 _Static_assert(SCENES==8 && SLOTS==8,"one nibble per scene and track");
@@ -126,6 +130,22 @@ static int valid_motion(const uint8_t *b) {
     return 1;
 }
 
+// FORMAT 15 extension page: one byte per pattern x step (live + 16 stored
+// = 136 bytes per track). High nibble DECAY, low nibble COLOR; 0 keeps the
+// FORMAT 14 sound. The rest of the sector stays zero.
+static uint8_t ext_byte(Patch p) { return (p.decay<<4)|p.color; }
+static int valid_ext(const uint8_t *b) {
+    for (unsigned i=HEADER+SLOTS*17;i<508;++i) if (b[i]) return 0;
+    return 1;
+}
+
+// FORMAT 16 wave page: the 8x32 user wavetable bank, identical in every
+// track's page of the side (decode reads track 0's copy). Rest stays zero.
+static int valid_wave(const uint8_t *b) {
+    for (unsigned i=HEADER+WAVES*WAVE_POINTS;i<508;++i) if (b[i]) return 0;
+    return 1;
+}
+
 static void encode(const Machine *m,Sector *s,unsigned page,uint32_t seq) {
     unsigned t=page%TRACKS;
     uint8_t *b=s->data;
@@ -133,6 +153,21 @@ static void encode(const Machine *m,Sector *s,unsigned page,uint32_t seq) {
     b[0]='B'; b[1]='Y';
     b[8]=FORMAT; b[9]=page;
     put32(b+12,seq);
+    if (page%BANK_SIDE>=5*TRACKS) {
+        __builtin_memcpy(b+HEADER,m->waves,WAVES*WAVE_POINTS);
+        put32(b+508,checksum(b));
+        return;
+    }
+    if (page%BANK_SIDE>=4*TRACKS) {
+        for (unsigned i=0;i<SLOTS;++i) {
+            const Pattern *p=&m->bank[t][i];
+            b[HEADER+i*17]=ext_byte(p->live);
+            for (unsigned j=0;j<16;++j)
+                b[HEADER+i*17+1+j]=(p->locks&(1u<<j))?ext_byte(p->stored[j]):0;
+        }
+        put32(b+508,checksum(b));
+        return;
+    }
     if (page%BANK_SIDE>=3*TRACKS) {
         // The unused trigger bits hold a send override and one signed
         // semitone nibble per bar (8 tracks x 8 slots = 64 order rows).
@@ -217,6 +252,8 @@ static void encode(const Machine *m,Sector *s,unsigned page,uint32_t seq) {
 static int valid(const Sector *s,unsigned side) {
     const uint8_t *b=s->data;
     if (!same(b,"BY",2) || b[8]!=FORMAT || b[9]!=side || checksum(b)!=get32(b+508)) return 0;
+    if (side%BANK_SIDE>=5*TRACKS) return valid_wave(b);
+    if (side%BANK_SIDE>=4*TRACKS) return valid_ext(b);
     if (side%BANK_SIDE>=3*TRACKS) return valid_rhythm(b);
     if (side%BANK_SIDE>=TRACKS) return valid_motion(b);
     if (!valid_bus(b+4) || (b[7]&96)==96 || b[10]<50 || b[10]>200 ||
@@ -278,6 +315,7 @@ static void decode(Machine *m,const Sector *s,unsigned t) {
         for (unsigned j=0;j<6;++j) m->device.xy[j]=get16(extra+488+2*j);
         m->device.unit=extra[500];
         m->device.calibrated=extra[501];
+        __builtin_memcpy(m->waves,s[5*TRACKS].data+HEADER,WAVES*WAVE_POINTS);
     }
     song->length=b[ORDER];
     song->loop=(b[7]>>3)&1;
@@ -333,6 +371,13 @@ static void decode(Machine *m,const Sector *s,unsigned t) {
             if (code!=UNLOCKED) p->locks|=1u<<j;
             p->stored[j]=code==UNLOCKED?(Patch){0}:unpack(code);
         }
+        const uint8_t *x=s[4*TRACKS].data+HEADER+i*17;
+        p->live.decay=x[0]>>4; p->live.color=x[0]&15;
+        for (unsigned j=0;j<16;++j)
+            if (p->locks&(1u<<j)) {
+                p->stored[j].decay=x[1+j]>>4;
+                p->stored[j].color=x[1+j]&15;
+            }
     }
 }
 

@@ -12,3 +12,9 @@ src/type.inc の字形アトラスには SIL Open Font License 1.1 が適用さ�
 （kitazaki）の Linux 5.4 移植を参照し、ベアメタル用に実装しています。
 起動部品と DTB の出典、変更、および各部品の著作権表示は
 docs/references.md と docs/boot-sources.md に記載しています。
+
+配布バイナリには ARM GNU Toolchain 13.2.1 の libgcc から除算・剰余などの
+実行時ルーチンをリンクしています。libgcc は GPLv3 以降と
+GCC Runtime Library Exception 3.1 の条件で提供され、この例外により
+binar-y 本体のライセンス条件は変わりません。詳細は docs/references.md の
+「配布物のライセンス」を参照してください。

@@ -42,7 +42,7 @@ static void configure(unsigned stage) {
         Pattern *p=&m->bank[t][0];
         unsigned tone=stage>=OSC && stage<SAMPLE?stage-OSC:stage==SAMPLE?TONES:
             stage==STRESS?FOLD:stage==BASIC?RASP:t;
-        p->live=(Patch){tone,1,9,0,0};
+        p->live=(Patch){tone,1,9,0,0,0,0};
         Motion *v=&p->motion;
         *v=(Motion){0};
         if (stage==MODULATED || stage==STRESS) {

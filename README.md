@@ -11,7 +11,7 @@
 [![Platform](https://img.shields.io/badge/Brain-PW--SH4%20%2F%20PW--SH5-d64000)](docs/build.md#対象機種)
 [![License](https://img.shields.io/badge/Firmware-GPL--2.0--only-56504a)](NOTICE)
 
-[🚀 はじめる](#-はじめる) · [🎛️ 機能](#-機能) · [🖼️ 画面](#-画面) · [📚 資料](docs/README.md) · [🤝 謝辞とライセンス](#-謝辞とライセンス)
+[🚀 はじめる](#-はじめる) · [🎛️ 機能](#️-機能) · [🖼️ 画面](#️-画面) · [📚 資料](docs/README.md) · [🤝 謝辞とライセンス](#-謝辞とライセンス)
 
 <img src="docs/images/grid5.png" width="854" alt="GRID。左にパターン1A、右に1B。選択ステップとヘッドホン音量をオレンジで表示">
 

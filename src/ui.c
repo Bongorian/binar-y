@@ -18,6 +18,7 @@ enum {
     GHOST=RGB(0x888781), WHITE=RGB(0xffffff),
     NIGHT=RGB(0x000000), ASH=RGB(0xbdbcb8), TRACK=RGB(0x292929),
     HOT=RGB(0xff5b00), PAST=RGB(0x85847f), AMBER=RGB(0xffa35c), DECK=RGB(0x181818), BURNT=RGB(0xa93c00),
+    ROW=RGB(0x3d332d),
     ALARM=RGB(0xff4139), WARN=RGB(0xffa229)
 };
 #include "type.inc"
@@ -132,7 +133,7 @@ static void triangle_mark(int x,int y,int half,unsigned color) {
 
 static const char *const voices[]={"RASP","BEND","FOLD","RUST","SUB","SYNC","WIRE","BITE",
     "KICK","SNAR","CLAP","HAT","ACID","REES","PLUK","ZAP",
-    "PC1","PC2","PC3","PC4","PC5","PC6","PC7","PC8","VOW","BELL","RAZR","PING"};
+    "PC1","PC2","PC3","PC4","PC5","PC6","PC7","PC8","VOW","BELL","RAZR","PING","WAVE"};
 _Static_assert(sizeof voices/sizeof *voices==MODELS,"model labels");
 
 // DRIVE retains saturation and also shapes the indicated oscillator.
@@ -166,6 +167,19 @@ static const char *output_name(enum output out,unsigned vol,unsigned fault,char 
 }
 
 static const char *const pitch[]={"","C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+
+// The one header-right cluster, identical on every screen: BPM, a
+// divider, and the output + volume readout. The output readout is a
+// touch target (tap cycles HP / SPK / OFF) and the volume keys adjust
+// the level; see touch.c and main.c.
+static void header_cluster(const Machine *m,enum output out,unsigned vol,unsigned fault) {
+    number(619,49,LARGE,m->bpm,1,WHITE,NIGHT);
+    night_text(629,46,SMALL,"BPM",ASH);
+    box(696,20,1,32,TRACK);
+    char name[6];
+    const char *s=output_name(out,vol,fault,name);
+    night_text(830-width(TEXT,s),44,TEXT,s,out==FAULT?HOT:WHITE);
+}
 static const char *const scene_names[]={"","S1","S2","S3","S4","S5","S6","S7","S8"};
 static const char *const slots[]={"1A","1B","2A","2B","3A","3B","4A","4B"};
 static int column_x(unsigned i) { return 24+49*i+9*(i/4); }
@@ -222,34 +236,12 @@ static void transport(const Machine *m,enum output out,unsigned vol,unsigned fau
     else if (s->mode && s->length && ((s->row[s->pos].silent>>m->track)&1))
         print(389,43,MONO,"-",NIGHT,base);
     else box(392,31,8,8,HOT);
-    if (output_strip(m)) {
-        box(427,27,15,15,WHITE);
-        number(517,46,TEXT,m->bpm,1,WHITE,NIGHT);
-        night_text(526,44,SMALL,"BPM",ASH);
-        const char *labels[]={"HP","MUTE","SPK"};
-        const int routes[]={HP,OFF,SPK};
-        for (int i=0;i<3;i++) {
-            int x=ROUTE_X+i*ROUTE_W,sel=out==routes[i];
-            unsigned bg=sel?HOT:TRACK,fg=sel?INK:WHITE;
-            box(x,6,80,56,bg);
-            const char *label=out==FAULT && i==1?"ERR":labels[i];
-            int level=sel && out>OFF;
-            print(x+40-width(MONO,label)/2,level?29:41,MONO,label,fg,bg);
-            if (level) number(x+width(MONO,"00")/2+40,52,MONO,vol,2,fg,bg);
-        }
-        return;
-    }
     if (m->playing) triangle_mark(429,26,10,HOT);
     else box(431,27,17,17,WHITE);
     const char *usb[]={"STOP","USB",m->ports==MIDI_RX?"IN":m->ports==MIDI_TX?"OUT":"IN+OUT","USB ERR"};
     if (m->midi && !m->playing) night_text(459,44,MONO,usb[m->midi],m->midi==MIDI_ERROR?HOT:WHITE);
     else night_text(461,44,TEXT,m->playing?"PLAY":s->ended?"END":"STOP",WHITE);
-    number(619,49,LARGE,m->bpm,1,WHITE,NIGHT);
-    night_text(629,46,SMALL,"BPM",ASH);
-    box(696,20,1,32,TRACK);
-    char name[6];
-    const char *out_name=output_name(out,vol,fault,name);
-    night_text(830-width(TEXT,out_name),44,TEXT,out_name,out==FAULT?HOT:WHITE);
+    header_cluster(m,out,vol,fault);
 }
 
 static const char *const hints[]={"","STOP FIRST","MUTE FIRST","BANK FULL","COPIED","SONG FULL","C  ADD ROW",
@@ -277,44 +269,42 @@ static void fixed(const Machine *m) {
         m->scene_pick==2?"TAP TO ADD   ENTER DONE   SHIFT SINGLE":
         m->scene_pick?(m->column5?"TAP OR KEY   SHIFT CHAIN   BACK CANCEL":"TAP OR KEY    BACK CANCEL"):
         m->song.mode && m->song.length && m->song.row[m->song.pos].scene?
-        "BS ADD  Z/X SCENE  E/R BARS  C DUP  D CUT  J/L MOVE":
+        "BS ADD  Z/X SCENE  E/R BARS  G/H COARSE  C DUP  D CUT":
         m->song.mode?
         (m->bits?"Z/X BIT  C FLIP  J/L A/B  D ALT  UP CLONE  SHIFT LIST":
-                 "BS SCENE  C ADD  D CUT  Z/X PAIR  E/R BARS  SHIFT BITS"):
-        (m->sound_page?"ARROWS FIELD  E/R SET  BS TONE  Y LOCK  SHIFT GRID":
+                 "BS SCENE  C ADD  D CUT  Z/X PAIR  E/R BARS  G/H COARSE"):
+        (m->sound_page?"ARROWS FIELD  E/R SET  G/H COARSE  BS TONE  SHIFT GRID":
                        m->model==4?"Z/X STEP  E/R PITCH  SP MOTION  BS TONE  SHIFT VOICE T PERF":
                         "Z/X STEP  E/R PITCH  DN MOTION  BS TONE  SHIFT VOICE U PERF");
     if (m->model!=4 && !m->tone_pick && !m->scene_pick)
         help=m->bits?"L/R BIT  ENT FLIP  UP CLONE  BACK LIST":
              m->song.mode && m->column5?"SPACE PLAY   AUDIO HP   VOL -/+   ENT FROM ROW":
              m->song.mode?"UP/DN ROW  L/R BARS  ENT PLAY  DEL CUT  HOME MENU":
-             m->sound_page?"L/R FIELD  UP/DN SET  SYM TEST  Y LOCK  ENT GRID":
+             m->sound_page?"L/R FIELD  UP/DN SET  G/H COARSE  SYM TEST  ENT GRID":
              m->column5?"ARROWS STEP  ENT NOTE  LIST TONE  F VOICE  M MOTION":
              "ARROWS STEP  ENT NOTE  DEL REST  SHIFT VOICE";
     if (m->studio==PREP) help="TAP NOTE   O COPY   - LAUNCH   BACK LIVE";
     if (m->column5 && m->tone_pick==2) help="TAP TEST   M SAMPLE   ENT SET   BACK EXIT";
     if (m->column5) {
         if (m->tone_pick) {
-            guide_at(24,458,"ENT","SET",INK); guide_at(181,458,"SHIFT","BANK",INK);
-            if (m->tone_pick==2) guide_at(367,458,"M","SAMPLE",INK);
-            guide_at(524,458,"BACK","EXIT",INK);
+            if (m->tone_pick==2)
+                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"M","SAMPLE"},{"BACK","EXIT"}},4);
+            else
+                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"BACK","EXIT"}},3);
         } else if (m->scene_pick) {
-            guide_at(24,458,"Z/-","SCENE",INK); guide_at(230,458,"SHIFT",m->scene_pick==2?"SINGLE":"CHAIN",INK);
-            guide_at(491,458,"ENT","DONE",INK);
+            guide_row(458,INK,(GuidePair[]){{"Z/-","SCENE"},{"SHIFT",m->scene_pick==2?"SINGLE":"CHAIN"},{"ENT","DONE"}},3);
         } else if (m->studio==PREP) {
-            guide_at(24,458,"O","COPY",INK); guide_at(181,458,"-","LAUNCH",INK); guide_at(412,458,"BACK","LIVE",INK);
+            guide_row(458,INK,(GuidePair[]){{"O","COPY"},{"-","LAUNCH"},{"BACK","LIVE"}},3);
         } else if (m->bits) {
-            guide_at(24,458,"ENT","FLIP",INK); guide_at(190,458,"UP","CLONE",INK); guide_at(397,458,"BACK","LIST",INK);
+            guide_row(458,INK,(GuidePair[]){{"L/R","BIT"},{"ENT","FLIP"},{"UP","CLONE"},{"BACK","LIST"}},4);
         } else if (m->song.mode) {
-            guide_at(24,458,"MY","PARTS",INK); guide_at(187,458,"LIST","SCENE",INK);
-            guide_at(380,458,"ENT","PLAY ROW",INK);
+            guide_row(458,INK,(GuidePair[]){{"MY","PARTS"},{"LIST","SCENE"},{"ENT","PLAY ROW"}},3);
         } else if (m->sound_page) {
-            guide_at(24,458,"L/R","FIELD",INK); guide_at(204,458,"Y","LOCK",INK); guide_at(378,458,"ENT","GRID",INK);
+            guide_row(458,INK,(GuidePair[]){{"L/R","FIELD"},{"E/R","SET"},{"G/H","COARSE"},{"I","FILL"},{"ENT","GRID"}},5);
+        } else if (m->flow.linked) {
+            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"},{"BACK","PARTS"}},4);
         } else {
-            guide_at(24,458,"ENT","NOTE",INK); guide_at(180,458,"N","BEAT",INK);
-            guide_at(321,458,"P","DRAW",INK);
-            if (m->flow.linked) guide_at(477,458,"BACK","PARTS",INK);
-            else guide_at(477,458,"F","VOICE",INK);
+            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"},{"F","VOICE"},{"SP","MOTION"}},5);
         }
     } else print(24,458,MONO,help,WHITE,INK);
 }
@@ -392,23 +382,32 @@ static void grid_view(Machine *m,int first) {
 }
 
 // Private oscillator state. No samples from the plot reach the DMA buffers.
-static void scope(int x,unsigned side,Patch p,unsigned note) {
+static const int8_t *scope_wave_tab; // set by voice_view before scope_at
+static void scope_at(int x,unsigned side,const Pattern *pat,Patch p,unsigned note,unsigned pos,int cy,int amp) {
     unsigned line=side?TRACK:LINE;
-    for (int i=0;i<=8;++i) box(x+47*i,143,1,80,line);
-    for (int i=0;i<376;i+=6) box(x+i,183,3,1,line);
+    for (int i=0;i<=8;++i) box(x+47*i,cy-amp-3,1,2*amp+6,line);
+    for (int i=0;i<376;i+=6) box(x+i,cy,3,1,line);
     Voice v;
     voice_reset(&v);
-    int prev=183;
+    if (p.tone==WTAB) v.wave=scope_wave_tab;
+    int prev=cy;
     for (int i=0;i<376;++i) {
         if (!(i&7)) service();
         int top=prev,bottom=prev;
         for (int j=0;j<4;++j) {
-            prev=183-((synth(&v,&p,note?note:1,(4*i+j)*240)*37)>>10);
+            unsigned tick=(4*i+j)*240;
+            int s=synth(&v,&p,note?note:1,tick);
+            // Preview what the player hears: the pattern filter included.
+            if (pat->motion.filter) s=filter_point(&v,&pat->motion,pos,tick,s);
+            prev=cy-((s*amp)>>10);
             if (prev<top) top=prev;
             if (prev>bottom) bottom=prev;
         }
         box(x+i,top,2,bottom-top+2,side?AMBER:RED);
     }
+}
+static void scope(int x,unsigned side,const Pattern *pat,Patch p,unsigned note,unsigned pos) {
+    scope_at(x,side,pat,p,note,pos,183,37);
 }
 
 static void voice_view(Machine *m,int first) {
@@ -421,12 +420,17 @@ static void voice_view(Machine *m,int first) {
         unsigned locked=(pat->locks>>pos)&1,note=pat->note[pos];
         unsigned bg=side?NIGHT:BG,fg=side?WHITE:INK,dim=side?ASH:DIM;
         unsigned id=patch_code(p)|(slot<<17)|(note<<20)|(locked<<24)|(active<<25)|(((active || m->field==LEVEL)?m->field:0)<<26);
-        static unsigned last_level[2];
+        static unsigned last_level[2],last_filt[2],last_ext[2];
         unsigned level=m->tracks[m->track].level;
-        if (first || last[side]!=id || level!=last_level[side]) {
+        unsigned filt=pat->motion.filter|(mod_value(&pat->motion,0,pos)<<2)|(mod_value(&pat->motion,1,pos)<<9);
+        unsigned ext=p.decay|(p.color<<4);
+        if (first || last[side]!=id || level!=last_level[side] || filt!=last_filt[side] || ext!=last_ext[side]) {
+            last_ext[side]=ext;
+            int refilt=filt!=last_filt[side];
             last_level[side]=level;
+            last_filt[side]=filt;
             box(x,79,381,59,bg);
-            box(x,232,381,170,bg);
+            box(x,212,381,190,bg);
             box(x,91,40,33,active?HOT:fg);
             print(x+6,116,TEXT,slots[slot],active?INK:bg,active?HOT:fg);
             print(x+54,121,LARGE,voices[p.tone],fg,bg);
@@ -436,24 +440,51 @@ static void voice_view(Machine *m,int first) {
                 print(x+310,116,TEXT,pitch[note],fg,bg);
                 number(x+324+width(TEXT,pitch[note]),116,TEXT,p.octave+2,1,fg,bg);
             } else print(x+321,115,MONO,"REST",dim,bg);
-            if (first || ((last[side]^id)&(0x1ffffu|(15u<<20)))) {
-                box(x,138,381,94,bg);
-                scope(x,side,p,note);
+            // No filter summary line here: the TYPE / CUT / RES rows below
+            // carry the filter state directly, and a second readout only
+            // crowded the header against the scope.
+            if (first || refilt || ((last[side]^id)&(0x1ffffu|(15u<<20)))) {
+                box(x,138,381,72,bg);
+                scope_wave_tab=p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL;
+                scope_at(x,side,pat,p,note,pos,172,28);
             }
-            const char *names[]={"OCT","GATE",shape(p.tone),"CRUSH","LEVEL"};
-            unsigned levels[]={p.octave+1,gate_units(p),p.drive,p.crush,level};
-            const int maximum[]={3,8,15,(int)max_crush(p.tone),16};
-            for (unsigned j=0;j<5;++j) {
-                int y=233+34*j;
-                int selected=(active || j==4) && m->field==j+1;
+            const char *names[]={"OCT","GATE",shape(p.tone),"CRUSH","DECAY","COLOR","TYPE","CUT","RES","LEVEL"};
+            unsigned levels[]={p.octave+1,gate_units(p),p.drive,p.crush,p.decay,p.color,
+                pat->motion.filter,mod_value(&pat->motion,0,pos),mod_value(&pat->motion,1,pos),level};
+            const int maximum[]={3,8,15,(int)max_crush(p.tone),15,15,3,128,128,16};
+            for (unsigned j=0;j<10;++j) {
+                int y=218+18*j;
+                // LEVEL is shared by both sides, but the selection box
+                // belongs to the active side only; the other side shows
+                // the same value unhighlighted.
+                int selected=active && m->field==j+1;
                 unsigned base=selected?HOT:bg,text=selected?INK:fg;
-                if (selected) box(x,y,378,30,base);
-                print(x+8,y+21,MONO,names[j],text,base);
-                for (int k=0;k<maximum[j];++k) {
-                    int w=225/maximum[j];
-                    box(x+86+w*k,y+9,w-3,12,(unsigned)k<levels[j]?text:selected?RED:side?TRACK:LINE);
+                if (selected) box(x,y,378,16,base);
+                print(x+8,y+13,MONO,names[j],text,base);
+                if (j==6) {
+                    // TYPE is a four-way selector, not a bar: four labelled
+                    // segments, the active one filled.
+                    static const char *const fname[]={"OFF","LP","BP","HP"};
+                    for (int k=0;k<4;++k) {
+                        int bx=x+86+56*k,on=k==(int)levels[j];
+                        unsigned sb=on?(selected?INK:HOT):(side?TRACK:LINE);
+                        box(bx,y+4,53,9,sb);
+                        print(bx+26-width(SMALL,fname[k])/2,y+13,SMALL,fname[k],on?(selected?HOT:INK):dim,sb);
+                    }
+                } else if (maximum[j]<=16) {
+                    for (int k=0;k<maximum[j];++k) {
+                        int w=225/maximum[j];
+                        box(x+86+w*k,y+4,w-3,8,(unsigned)k<levels[j]?text:selected?RED:side?TRACK:LINE);
+                    }
+                    number(x+368,y+14,TEXT,levels[j]+(j==0),2,text,base);
+                } else {
+                    // CUT / RES span 0..127: one continuous bar, not segments.
+                    // The bar stops short of the number so the two never meet.
+                    box(x+86,y+4,190,8,side?TRACK:LINE);
+                    unsigned w=190*levels[j]/maximum[j];
+                    if (w) box(x+86,y+4,w,8,text);
+                    number(x+320,y+14,TEXT,levels[j],1,text,base);
                 }
-                number(x+368,y+24,TEXT,levels[j]+(j==0),2,text,base);
             }
         }
         last[side]=id;
@@ -478,7 +509,7 @@ static void voice_view(Machine *m,int first) {
 
 static void pcm_picker(const Machine *m,unsigned tone,unsigned lock,unsigned saved,int refresh,unsigned before) {
     static const char *const kit[]={"KICK","SNARE","CLAP","HAT","BELL","TOM","METAL","BUZZ"};
-    static const char *const wave[]={"FORMANT","GLASS FM","XOR SAW","DROP"};
+    static const char *const wave[]={"FORMANT","GLASS FM","XOR SAW","DROP","USER TABLE"};
     for (unsigned side=0;side<2;++side) {
         int x=24+427*side,bg=side?NIGHT:BG,fg=side?WHITE:INK,dim=side?ASH:DIM;
         if (refresh) {
@@ -486,25 +517,25 @@ static void pcm_picker(const Machine *m,unsigned tone,unsigned lock,unsigned sav
             print(x,102,MONO,side?"1 / PCM + WAVE":"0 / PCM + WAVE",fg,bg);
             print(x+262,102,MONO,side?(kit_error?"KIT ERROR":kit_factory?"FACTORY":"KIT.BIN"):lock?"LOCK":"MAIN",dim,bg);
         }
-        for (unsigned row=0;row<6;row++) {
+        for (unsigned row=0;row<(side?6u:7u);row++) {
             unsigned i=tone_cell(2,side,row);
             if (!refresh && i!=tone && i!=before) continue;
-            int y=115+50*row,sel=tone==i;
+            int y=115+43*row,sel=tone==i;
             int base=sel?HOT:bg,text=sel?INK:fg;
             char key[]={pad_labels(m,i>=EXTRA)[i%8],0};
-            box(x,y,380,47,base);
+            box(x,y,380,40,base);
             if (!sel) box(x,y,380,1,side?TRACK:LINE);
-            print(x+10,y+31,MONO,key,sel?INK:side?AMBER:RED,base);
-            if (saved==i) box(x+33,y+20,8,8,text);
-            print(x+54,y+32,TEXT,voices[i],text,base);
+            print(x+10,y+27,MONO,key,sel?INK:side?AMBER:RED,base);
+            if (saved==i) box(x+33,y+16,8,8,text);
+            print(x+54,y+28,TEXT,voices[i],text,base);
             if (is_pcm(i)) {
                 unsigned slot=i-TONES,n=pcm_length[slot];
-                if (kit_factory) print(x+147,y+31,MONO,kit[slot],sel?INK:dim,base);
+                if (kit_factory) print(x+147,y+27,MONO,kit[slot],sel?INK:dim,base);
                 if (n) {
-                    number(x+326,y+31,MONO,n*1000/22050,1,text,base);
-                    print(x+337,y+31,MONO,"MS",text,base);
-                } else print(x+289,y+31,MONO,"EMPTY",sel?INK:dim,base);
-            } else print(x+185,y+31,MONO,wave[i-EXTRA],sel?INK:side?AMBER:RED,base);
+                    number(x+326,y+27,MONO,n*1000/22050,1,text,base);
+                    print(x+337,y+27,MONO,"MS",text,base);
+                } else print(x+289,y+27,MONO,"EMPTY",sel?INK:dim,base);
+            } else print(x+185,y+27,MONO,wave[i-EXTRA],sel?INK:side?AMBER:RED,base);
         }
     }
 }
@@ -772,17 +803,8 @@ static void live_header(const Machine *m,enum output out,unsigned vol,unsigned f
     char name[6];
     const char *s=output_name(out,vol,fault,name);
     int warn=out<=OFF || !vol;
-    night_text(829-width(TEXT,s),46,TEXT,s,warn?HOT:WHITE);
-    if (m->playing && out>OFF && m->column5) night_text(690,45,MONO,"VOL",ASH);
-    else if (m->playing && out==HP) {
-        // Left/right chevrons identify the stage-only volume control.
-        for (int i=0;i<8;++i) {
-            box(696+i,37-i,3,3,ASH);
-            box(696+i,37+i,3,3,ASH);
-            box(729-i,37-i,3,3,ASH);
-            box(729-i,37+i,3,3,ASH);
-        }
-    }
+    if (m->column5) box(696,20,1,32,TRACK);
+    night_text(830-width(TEXT,s),44,TEXT,s,warn?HOT:WHITE);
 }
 
 // Slots occupy 0..7, END/OFF use 8/9. Scene IDs start at 1.
@@ -864,10 +886,8 @@ static void live_fx(const Machine *m,int first) {
         guide(689,"BACK","LIVE");
     }
     if (first || last_bypass!=fx->bypass) {
-        int bg=fx->bypass?HOT:DECK,fg=fx->bypass?NIGHT:WHITE;
-        box(452,432,226,38,bg);
-        print(462,459,TEXT,"ENTER",fx->bypass?NIGHT:AMBER,bg);
-        print(558,458,MONO,fx->bypass?"FX ON":"BYPASS",fg,bg);
+        box(452,432,226,38,NIGHT);
+        guide(452,"ENT",fx->bypass?"FX ON":"BYPASS");
         last_bypass=fx->bypass;
     }
     unsigned cuts=row_cuts(m);
@@ -1247,6 +1267,9 @@ static void motion_view(Machine *m,int first,enum output out,unsigned vol,unsign
     unsigned ch=m->routing.channel[m->track],mode=m->routing.route[m->track];
     unsigned state=m->track|(tr.slot<<3)|(tr.next<<6)|(ch<<9)|(mode<<13)|(m->playing<<15)|
         ((out+1)<<16)|(vol<<18)|(fault<<23)|(m->ports<<27)|(m->changed<<29)|((unsigned)m->midi<<30);
+    static unsigned last_bpm;
+    int bpm_changed=m->bpm!=last_bpm;
+    if (bpm_changed) last_bpm=m->bpm;
     if (first) {
         box(0,0,WIDTH,195,BG);
         box(0,195,WIDTH,153,NIGHT);
@@ -1256,22 +1279,17 @@ static void motion_view(Machine *m,int first,enum output out,unsigned vol,unsign
         box(24,271,807,1,TRACK);
         label(24,99,MONO,"STEP",DIM);
     }
-    if (first || head!=state) {
+    if (first || head!=state || bpm_changed) {
         head=state;
         box(0,0,WIDTH,65,NIGHT);
         nav(NAV_MOD,title[tab]);
-        char id[]={'T','1'+m->track,0},name[6];
+        char id[]={'T','1'+m->track,0};
         night_text(205,44,TEXT,id,WHITE);
         night_text(250,44,TEXT,slots[tr.slot],HOT);
         if (tr.next!=tr.slot) night_text(313,43,MONO,slots[tr.next],HOT);
         else night_text(313,43,MONO,m->playing?"PLAY":"STOP",m->playing?HOT:ASH);
         night_text(410,44,TEXT,route[mode],WHITE);
-        night_text(493,43,MONO,"CH",ASH);
-        number(555,44,TEXT,ch+1,2,WHITE,NIGHT);
-        night_text(582,43,MONO,m->midi==MIDI_ERROR?"USB ERR":m->ports==3?"IN+OUT":
-                m->ports==2?"IN":m->ports==1?"OUT":"USB OFF",m->ports || m->midi==MIDI_ERROR?HOT:ASH);
-        const char *output=output_name(out,vol,fault,name);
-        night_text(830-width(TEXT,output),44,TEXT,output,out==FAULT?HOT:WHITE);
+        header_cluster(m,out,vol,fault);
     }
     for (unsigned i=0;i<16;++i) {
         unsigned x=lane_x(i),sel=i==m->cursor,play=m->playing && i==local_step(m,m->track);
@@ -1388,8 +1406,8 @@ static void motion_view(Machine *m,int first,enum output out,unsigned vol,unsign
         controls=bits;
         box(0,422,854,58,NIGHT);
         if (m->column5 && !m->learn) {
-            guide(24,"L/R","LANE"); guide(174,"Z/X","STEP"); guide(329,"E/R","SET");
-            guide(479,"A",trig?"MOTION":groove?"TRIG":mod?"GROOVE":"MOD");
+            guide_row(458,NIGHT,(GuidePair[]){{"L/R","LANE"},{"Z/X","STEP"},{"E/R","SET"},
+                {"A",trig?"MOTION":groove?"TRIG":mod?"GROOVE":"MOD"}},4);
         } else night_text(24,458,MONO,m->learn?"LEARN    MOVE ONE KNOB    BACK CANCEL":
             trig && m->lane<3?"Z/X STEP  E/R SET  I FILL  J/L RATCHET":
             trig?"E/R SET   G/H JUMP   UP FIT   D RESET":
@@ -1406,7 +1424,7 @@ static void motion_view(Machine *m,int first,enum output out,unsigned vol,unsign
     }
 }
 
-static void route_view(const Machine *m) {
+static void route_view(const Machine *m,enum output out,unsigned vol,unsigned fault) {
     const Routing *r=&m->routing;
     static const char *const names[]={"INT","EXT","BOTH"};
     static const char *const links[]={"OFF","OUT","IN","IN + OUT"};
@@ -1415,8 +1433,12 @@ static void route_view(const Machine *m) {
     night_text(177,44,MONO,"USB HOST",ASH);
     const char *status=m->midi==MIDI_ERROR?"ERROR":links[m->ports];
     night_text(294,44,TEXT,status,m->ports?HOT:WHITE);
-    const char *hint=m->model==5?"HOME   USB MIDI":m->midi?"PAGE UP  DISCONNECT":"PAGE UP  CONNECT";
-    night_text(830-width(MONO,hint),44,MONO,hint,ASH);
+    if (m->model==5) {
+        header_cluster(m,out,vol,fault);
+    } else {
+        const char *hint=m->midi?"PAGE UP  DISCONNECT":"PAGE UP  CONNECT";
+        night_text(830-width(MONO,hint),44,MONO,hint,ASH);
+    }
     box(0,68,WIDTH,2,INK);
     box(489,70,365,350,NIGHT);
     label(36,100,MONO,"KEY",DIM);
@@ -1444,15 +1466,19 @@ static void route_view(const Machine *m) {
     night_text(590,114,TEXT,names[r->route[m->track]],WHITE);
     night_text(515,176,MONO,"CHANNEL",ASH);
     number(822,180,LARGE,r->channel[m->track]+1,2,WHITE,NIGHT);
+    night_text(515,200,MONO,"L/R SET   G/H COARSE",ASH);
     box(515,208,307,1,TRACK);
     night_text(515,254,MONO,"CLOCK OUT",ASH);
     night_text(767,254,TEXT,r->clock?"ON":"OFF",r->clock?HOT:WHITE);
     night_text(515,286,MONO,"SHIFT",ASH);
     box(515,311,307,1,TRACK);
-    night_text(515,355,MONO,"C     PANIC",m->ports&MIDI_TX?HOT:ASH);
-    night_text(515,391,MONO,"ENTER  EXIT",WHITE);
+    guide_at(515,360,"C","PANIC",NIGHT);
+    guide_at(515,396,"ENT","EXIT",NIGHT);
     box(0,420,WIDTH,60,NIGHT);
-    guide(24,"TOP","SELECT"); guide(265,"LOWER","ROUTE"); guide(548,"L/R","CHANNEL");
+    if (m->model==5)
+        guide_row(458,NIGHT,(GuidePair[]){{"TOP","SELECT"},{"LOWER","ROUTE"},{"L/R","CHANNEL"},{"HOME","MENU"}},4);
+    else
+        guide_row(458,NIGHT,(GuidePair[]){{"TOP","SELECT"},{"LOWER","ROUTE"},{"L/R","CHANNEL"}},3);
 }
 
 static void perf_time(int x,int y,unsigned sec,unsigned ink) {
@@ -1623,6 +1649,58 @@ void ui_keys(unsigned model,const uint8_t raw[7],const uint32_t sd[3],unsigned t
 #include "sample_ui.inc"
 #include "library_ui.inc"
 
+// The WAVE editor: one wavetable at full width, one point per column.
+// The cursor column is lit, its bar is HOT, and the value reads out below
+// the plot next to the bank chips. Geometry matches stage_touch.
+static void wave_view(Machine *m,enum output out,unsigned vol,unsigned fault,int first) {
+    static uint32_t last_key;
+    const int8_t *w=m->waves[m->wave_no];
+    uint32_t key=m->wave_no<<24|m->wave_pos<<16|(uint8_t)w[m->wave_pos];
+    for (unsigned i=0;i<WAVE_POINTS;++i) key=key*33+(uint8_t)w[i];
+    key=key*33+(uint32_t)(m->bpm*4+vol*8+out);
+    if (!first && key==last_key) return;
+    int redraw_plot=first || (key^last_key)&~0xffu;
+    last_key=key;
+    if (first) {
+        box(0,0,WIDTH,HEIGHT,NIGHT);
+        box(0,0,WIDTH,68,NIGHT); nav(NAV_SAMPLE,"WAVE");
+        night_text(196,44,TEXT,"TABLE",ASH);
+        header_cluster(m,out,vol,fault);
+        box(0,65,WIDTH,2,TRACK);
+        box(0,422,WIDTH,58,NIGHT);
+        guide_row(458,NIGHT,(GuidePair[]){{"Z/X","POINT"},{"E/R","VALUE"},
+            {"G/H","COARSE"},{"U/D","WAVE"},{"I","SHAPE"},{"BACK","VOICE"}},6);
+    }
+    // Wave number chip follows the bank selection.
+    box(300,18,64,34,NIGHT);
+    print(308,43,TEXT,"W",HOT,NIGHT);
+    number(348,43,TEXT,m->wave_no+1,1,WHITE,NIGHT);
+    if (redraw_plot) {
+        box(24,80,806,276,NIGHT);
+        for (unsigned i=0;i<=4;++i) box(44,90+i*64,768,1,TRACK);
+        box(44,218,768,1,LINE);
+        for (unsigned i=0;i<WAVE_POINTS;++i) {
+            int x=44+24*i,v=w[i];
+            if ((int)i==m->wave_pos) box(x-5,84,22,268,TRACK);
+            int top=v>0?218-v:218,bottom=v>0?218:218-v;
+            if (bottom==top) bottom=top+1;
+            box(x,top,12,bottom-top,i==(unsigned)m->wave_pos?HOT:AMBER);
+        }
+    }
+    box(24,364,300,44,NIGHT);
+    night_text(24,392,MONO,"POINT",ASH);
+    number(120,392,MONO,m->wave_pos+1,2,WHITE,NIGHT);
+    int v=w[m->wave_pos];
+    print(170,392,MONO,v<0?"-":"+",WHITE,NIGHT);
+    number(216,392,MONO,v<0?-v:v,3,WHITE,NIGHT);
+    for (unsigned i=0;i<WAVES;++i) {
+        int x=356+58*i,sel=i==(unsigned)m->wave_no;
+        box(x,366,50,34,sel?HOT:TRACK);
+        print(x+8,391,MONO,"W",sel?INK:ASH,sel?HOT:TRACK);
+        number(x+34,391,MONO,i+1,1,sel?INK:WHITE,sel?HOT:TRACK);
+    }
+}
+
 void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
     ui_pending=0;
     // DMA service during painting may cross a bar. Keep one coherent snapshot.
@@ -1633,7 +1711,7 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
     if (live->flow.page && (!live->playing || live->flow.beat) && !monitor.page && !live->home) {
         unsigned next=50+live->flow.page;
         if (live->flow.page==BEAT_VIEW) beat_view(live,out,vol,fault,page!=next);
-        else flow_view(live,page!=next);
+        else flow_view(live,out,vol,fault,page!=next);
         page=next; return;
     }
     if (live->sampler.open) {
@@ -1641,47 +1719,72 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
         page=42;
         return;
     }
-    if (live->home && library.page) { library_view(live); page=0; return; }
+    if (live->wave_page) {
+        wave_view(live,out,vol,fault,page!=43);
+        page=43;
+        return;
+    }
+    if (live->fx_page && !live->playing) {
+        // The stopped FX editor borrows the stage prologue: background
+        // and live header first, then the FX page itself.
+        if (page!=45) {
+            box(0,0,WIDTH,HEIGHT,NIGHT);
+            live_header(live,out,vol,fault);
+        }
+        live_fx(live,page!=45);
+        page=45;
+        return;
+    }
+    if (live->home && library.page) { library_view(live,out,vol,fault); page=0; return; }
     if (live->home) {
-        const char *entries[]={"SAVE WORK",live->song.mode?"SCENES":"TONES","OUTPUT",
-            live->song.mode?"GRID":"SONG",live->song.mode?"ROW MUTE":"MOTION",
-            "MIDI ROUTE","USB MIDI","PERF / TEST"};
-        const char *detail[]={"READY","LIST",out==HP?"HP":out==SPK?"SPK":out==OFF?"MUTE":"ERR","SWITCH",
-            live->song.mode?"A/B ROW":"EDIT","SETUP",live->midi?"ON":"OFF","U"};
+        // Fixed menu (M9): items never swap with the mode. An item that
+        // belongs to the other mode stays visible, greyed and inert, so a
+        // row always means the same destination.
+        const char *entries[]={"SAVE WORK","TONES","SCENES","OUTPUT","SONG / GRID",
+            "MOTION","ROW MUTE","MIDI ROUTE","USB MIDI","PERF / TEST"};
+        const char *detail[]={"READY","LIST","CHAIN",out==HP?"HP":out==SPK?"SPK":out==OFF?"MUTE":"ERR",
+            live->song.mode?"SONG":"GRID","EDIT","A/B ROW","SETUP",live->midi?"ON":"OFF","U"};
         box(0,0,427,480,BG); box(427,0,427,480,NIGHT);
         box(0,0,427,64,NIGHT); nav(NAV_HOME,"HOME");
         night_text(215,44,MONO,live->song.mode?"SONG":"GRID",ASH);
         night_text(322,44,TEXT,slots[live->tracks[live->track].slot],HOT);
-        for (int r=0;r<8;r++) {
+        for (int r=0;r<10;r++) {
             int i=r;
-            int y=64+r*40,sel=r+1==live->home;
+            int y=64+r*36,sel=r+1==live->home;
+            int inert=(r==1 && live->song.mode) || (r==2 && !live->song.mode) ||
+                (r==5 && live->song.mode) || (r==6 && !live->song.mode);
             int bg=sel?INK:BG;
-            box(24,y,379,38,bg);
-            if (sel) box(24,y,5,38,RED);
-            print(42,y+29,TEXT,entries[i],sel?WHITE:INK,bg);
-            print(391-width(MONO,detail[i]),y+28,MONO,detail[i],sel?HOT:DIM,bg);
+            box(24,y,379,34,bg);
+            if (sel) box(24,y,5,34,RED);
+            print(42,y+25,TEXT,entries[i],inert?DIM:sel?WHITE:INK,bg);
+            print(391-width(MONO,detail[i]),y+24,MONO,detail[i],inert?DIM:sel?HOT:DIM,bg);
         }
         box(0,424,854,56,NIGHT);
         guide(24,"U/D","ITEM"); guide(176,"ENT","OPEN"); guide(318,"BACK","EXIT");
         night_text(453,44,TEXT,live->changed?"UNSAVED":"WORK",live->changed?HOT:WHITE);
+        header_cluster(live,out,vol,fault);
 #ifndef UI_TEST
         uint32_t info[16];
         power_snapshot(info);
         const char *st[]={"IDLE",charge_flow()?"CHG":"WATCH","OFF","END","USB LOST","HOT","ADC ERR","TIMER","V LIMIT","CONFIG","PMU ERR"};
+        // Power state and die temperature share a sub-line under the
+        // state word; the header right belongs to the output cluster.
+        night_text(453,60,MONO,st[info[9]],info[9]>3?HOT:ASH);
         if (info[12] && (int)info[10]>=0) {
-            night_text(621,47,MONO,"DIE",ASH);
-            number(698,47,MONO,(info[10]+500)/1000,1,WHITE,NIGHT);
-            night_text(701,47,MONO,"C",ASH);
+            int x=453+width(MONO,st[info[9]])+16;
+            night_text(x,60,MONO,"DIE",ASH);
+            number(x+62,60,MONO,(info[10]+500)/1000,1,WHITE,NIGHT);
+            night_text(x+65,60,MONO,"C",ASH);
         }
-        night_text(829-width(MONO,st[info[9]]),47,MONO,st[info[9]],info[9]>3?HOT:WHITE);
 #endif
         unsigned which=live->home-1;
 
-        const char *const topic[]={"WORK FILE",live->song.mode?"SCENE BANK":"SOUND BANK","OUTPUT",
-            live->song.mode?"PATTERNS":"ARRANGE",live->song.mode?"ROW MUTE":"AUTOMATION","ROUTING","USB HOST","MONITOR"};
-        const char *const explanation[]={"RESTORE ON NEXT BOOT",live->song.mode?"INSERT OR CHAIN SCENES":"CHOOSE SYNTH OR SAMPLE",
-            live->column5?(out==HP?"ENTER   SWITCH TO SPK":"ENTER   SWITCH TO HP"):"TOGGLE HEADPHONE OUTPUT",live->song.mode?"EDIT BOTH SIDES":"BUILD A SONG FROM SCENES",
-            live->song.mode?"SILENCE ONE TRACK":"STEP VALUES AND TIMING","INTERNAL / MIDI / BOTH","CONNECT A MIDI DEVICE","LOAD AND INPUT TESTS"};
+        const char *const topic[]={"WORK FILE","SOUND BANK","SCENE BANK","OUTPUT","ARRANGE",
+            "AUTOMATION","ROW MUTE","ROUTING","USB HOST","MONITOR"};
+        const char *const explanation[]={"RESTORE ON NEXT BOOT","CHOOSE SYNTH OR SAMPLE","INSERT OR CHAIN SCENES",
+            live->column5?(out==HP?"ENTER   SWITCH TO SPK":"ENTER   SWITCH TO HP"):"TOGGLE HEADPHONE OUTPUT",
+            live->song.mode?"EDIT BOTH SIDES":"BUILD A SONG FROM SCENES",
+            "STEP VALUES AND TIMING","SILENCE ONE TRACK","INTERNAL / MIDI / BOTH","CONNECT A MIDI DEVICE","LOAD AND INPUT TESTS"};
         night_text(451,127,LARGE,topic[which],WHITE);
         night_text(453,167,MONO,explanation[which],ASH);
         box(453,201,377,1,TRACK);
@@ -1735,7 +1838,7 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
         }
     }
     Machine *m=&snap;
-    if (m->route_page) { page=12; route_view(m); return; }
+    if (m->route_page) { page=12; route_view(m,out,vol,fault); return; }
     if (m->motion_page) {
         unsigned view=13+m->motion_tab;
         motion_view(m,page!=view,out,vol,fault);

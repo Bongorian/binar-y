@@ -11,27 +11,61 @@ static void nav(unsigned kind,const char *title) {
         if (rows[kind][j]&(128>>i)) box(24+i*4,18+j*4,4,4,j==4?WHITE:HOT);
     night_text(75,44,TEXT,title,WHITE);
 }
+// Arrow keys are always drawn as arrow icons in the guides, never as
+// letter caps: pairs (L/R, U/D) share a wide cap, single arrows (LEFT,
+// RIGHT, UP, DOWN and their panel names TOP, LOWER) get a narrow one.
+static int key_is(const char *a,const char *b) {
+    while (*a && *a==*b) { ++a; ++b; }
+    return *a==*b;
+}
+static int arrow_kind(const char *key) {
+    if (key_is(key,"L/R")) return 2;
+    if (key_is(key,"U/D")) return 3;
+    if (key_is(key,"LEFT")) return 4;
+    if (key_is(key,"RIGHT")) return 5;
+    if (key_is(key,"UP") || key_is(key,"TOP")) return 6;
+    if (key_is(key,"DOWN") || key_is(key,"LOWER")) return 7;
+    return 0;
+}
+static int cap_width(const char *key) {
+    int a=arrow_kind(key);
+    return a==2 || a==3?46:a?30:width(MONO,key)+14;
+}
+static void arrow_glyph(int u,int v,int vertical,int d) {
+    if (vertical) box(u-1,v-8,3,17,NIGHT);
+    else box(u-8,v-1,17,3,NIGHT);
+    for (int n=0;n<8;n++) {
+        int a=d*(7-n);
+        if (vertical) { box(u+n-1,v+a-1,3,3,NIGHT); box(u-n-1,v+a-1,3,3,NIGHT); }
+        else { box(u+a-1,v+n-1,3,3,NIGHT); box(u+a-1,v-n-1,3,3,NIGHT); }
+    }
+}
 // A physical control gets a white keycap. The smaller label is its action.
+// Caps are one face below the body text (MONO key, SMALL action) so a full
+// legend packs into one row on every screen.
 static void guide_at(int x,int y,const char *key,const char *action,unsigned bg) {
-    int arrow=(key[0]=='L' || key[0]=='U') && key[1]=='/';
-    int w=arrow?55:width(TEXT,key)+16;
-    box(x,y-24,w,32,WHITE);
-    if (arrow) {
-        for (int j=0;j<2;j++) {
-            int u=x+15+j*24,v=y-8,d=j?1:-1;
-            if (*key=='L') box(u-8,v-1,17,3,NIGHT);
-            else box(u-1,v-8,3,17,NIGHT);
-            for (int n=0;n<8;n++) {
-                int a=d*(7-n);
-                if (*key=='L') { box(u+a-1,v+n-1,3,3,NIGHT); box(u+a-1,v-n-1,3,3,NIGHT); }
-                else { box(u+n-1,v+a-1,3,3,NIGHT); box(u-n-1,v+a-1,3,3,NIGHT); }
-            }
-        }
-    } else print(x+8,y,TEXT,key,NIGHT,WHITE);
-    print(x+w+9,y-2,SMALL,action,ASH,bg);
+    int a=arrow_kind(key),w=cap_width(key);
+    box(x,y-21,w,28,WHITE);
+    if (a==2 || a==3) {
+        for (int j=0;j<2;j++) arrow_glyph(x+12+j*21,y-7,a==3,j?1:-1);
+    } else if (a) arrow_glyph(x+w/2,y-7,a>=6,a==5 || a==7?1:-1);
+    else print(x+7,y-1,MONO,key,NIGHT,WHITE);
+    print(x+w+8,y-2,SMALL,action,ASH,bg);
 }
 static void guide(int x,const char *key,const char *action) {
     guide_at(x,458,key,action,NIGHT);
+}
+// One layout for every guide row: pairs flow left to right with measured
+// widths and a fixed gap, so positions can no longer drift per screen.
+// Callers pass only the key/action pairs; the row owns the geometry.
+typedef struct { const char *key,*action; } GuidePair;
+static void guide_row(int y,unsigned bg,const GuidePair *pairs,unsigned n) {
+    int x=24;
+    for (unsigned i=0;i<n;++i) {
+        int w=cap_width(pairs[i].key);
+        guide_at(x,y,pairs[i].key,pairs[i].action,bg);
+        x+=w+8+width(SMALL,pairs[i].action)+24;
+    }
 }
 static void symbol(int x,int y,unsigned kind) {
     if (kind==PARTS_VIEW) {
@@ -85,9 +119,9 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
         } else night_text(390,44,TEXT,"--",ASH);
         if (m->playing) triangle_mark(504,22,12,HOT);
         else box(506,24,19,19,ASH);
-        number(615,48,LARGE,m->bpm,1,WHITE,NIGHT);
-        night_text(624,44,SMALL,"BPM",ASH);
-        box(693,20,2,27,TRACK);
+        number(619,49,LARGE,m->bpm,1,WHITE,NIGHT);
+        night_text(629,46,SMALL,"BPM",ASH);
+        box(696,20,1,32,TRACK);
         const char *s=output_name(out,vol,fault,name);
         night_text(830-width(TEXT,s),44,TEXT,s,out==FAULT?HOT:WHITE);
         last=state; tempo=speed;
@@ -126,7 +160,7 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
             unsigned code=h|(ghost<<4)|(focus<<8)|((play==j)<<9)|((j>=length)<<10)|(mute<<11)|((a&1)<<12)|(sel<<13);
             if (!first && code==cells[r][j]) continue;
             cells[r][j]=code;
-            unsigned bg=j>=length?INK:sel?RGB(0x3d332d):(j&4)?DECK:TRACK;
+            unsigned bg=j>=length?INK:sel?ROW:(j&4)?DECK:TRACK;
             unsigned c=mute || j>=length?DIM:a&1?HOT:BG;
             unsigned size=(j%4==3)?30:34;
             box(x,y,size,35,bg);
@@ -155,12 +189,11 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
         const char *msg[]={"","SIDE BUSY","NO FREE SCENE","SONG FULL","WAIT BAR","COPIED","UNDO","REDO","INVERTED"};
         night_text(24,458,TEXT,msg[w->error],HOT); guide(642,"BACK","GRID");
     } else {
-        guide(24,"SP","LOOP"); guide(172,"-","A/B"); guide(288,"P","DRAW");
-        guide(437,"LIST","ADD"); guide(654,"BACK","GRID");
+        guide_row(458,NIGHT,(GuidePair[]){{"SP","LOOP"},{"-","A/B"},{"P","DRAW"},{"LIST","ADD"},{"BACK","GRID"}},5);
     }
 }
 
-static void flow_view(Machine *m,int first) {
+static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int first) {
     const Workflow *w=&m->flow;
     const Song *s=&m->song;
     int draw=w->page==DRAW_VIEW;
@@ -177,12 +210,12 @@ static void flow_view(Machine *m,int first) {
         night_text(195,43,MONO,"ROW",ASH);
         number(266,45,TEXT,s->pos+1,2,WHITE,NIGHT);
         night_text(293,45,TEXT,e->scene?scene_names[e->scene]:"A/B",HOT);
-        night_text(445,43,MONO,"BAR",ASH);
-        number(521,45,TEXT,w->bar+1,2,WHITE,NIGHT);
-        night_text(571,43,MONO,"Z/X  PITCH",ASH);
+        night_text(420,43,MONO,"BAR",ASH);
+        number(490,45,TEXT,w->bar+1,2,WHITE,NIGHT);
         int shift=e->shift[w->bar];
-        night_text(748,45,TEXT,shift<0?"-":"+",HOT);
-        number(802,45,TEXT,shift<0?-shift:shift,1,HOT,NIGHT);
+        night_text(505,45,TEXT,shift<0?"-":"+",HOT);
+        number(545,45,TEXT,shift<0?-shift:shift,1,HOT,NIGHT);
+        header_cluster(m,out,vol,fault);
         // Each column is a bar, each row a track. Editing a shared slot
         // changes every row in the reference count on the right.
         night_text(24,97,MONO,"TRACK",ASH);
@@ -216,9 +249,11 @@ static void flow_view(Machine *m,int first) {
                 box(797,y+10,18,4,HOT);box(804,y+19,18,4,HOT);
             }
         }
-        if (w->error) night_text(24,458,TEXT,w->error==1?"NO FREE PATTERN":"NO FREE SCENE",HOT);
-        else { guide(24,"ENT","SHARED"); guide(212,"O","FORK"); guide(358,"L/R","BAR"); }
-        guide(645,"BACK","SONG");
+        if (w->error) {
+            night_text(24,458,TEXT,w->error==1?"NO FREE PATTERN":"NO FREE SCENE",HOT);
+            guide(645,"BACK","SONG");
+        }
+        else guide_row(458,NIGHT,(GuidePair[]){{"ENT","SHARED"},{"O","FORK"},{"L/R","BAR"},{"Z/X","PITCH"},{"BACK","SONG"}},5);
     } else if (draw) {
         static const char *const names[]={"NOTE","GATE","FILTER","MOD","CHANCE","RATCHET","SEND"};
         static const unsigned max[]={12,8,128,128,100,8,9};
@@ -236,7 +271,7 @@ static void flow_view(Machine *m,int first) {
                 print(x+37,104,SMALL,j==PEN_REPEAT?"RATCH":j==PEN_CHANCE?"PROB":names[j],j==lane?NIGHT:ASH,bg);
             }
             box(24,429,805,49,NIGHT);
-            guide(24,"SHIFT",w->fine?"DRAW":"FINE"); guide(215,"M","DETAIL"); guide(402,"HIST","UNDO"); guide(650,"BACK",w->beat?"BEAT":"GRID");
+            guide_row(458,NIGHT,(GuidePair[]){{"SHIFT",w->fine?"DRAW":"FINE"},{"M","DETAIL"},{"HIST","UNDO"},{"BACK",w->beat?"BEAT":"GRID"}},4);
         }
         if (lane==PEN_SEND) {
             box(397,429,240,49,NIGHT);
@@ -283,9 +318,9 @@ static void flow_view(Machine *m,int first) {
     } else {
         unsigned bars=0;
         for (unsigned i=0;i<w->count;i++) bars+=w->run[i].bars;
-        night_text(213,44,TEXT,w->full?"FULL":w->count?"REVIEW":"NO FULL SCENE",HOT);
-        number(532,45,TEXT,w->count,2,WHITE,NIGHT); night_text(546,44,MONO,"ROWS",ASH);
-        number(740,45,TEXT,bars,1,WHITE,NIGHT); night_text(755,44,MONO,"BARS",ASH);
+        night_text(213,44,TEXT,w->confirm?"CONFIRM":w->full?"FULL":w->count?"REVIEW":"NO FULL SCENE",HOT);
+        number(470,45,TEXT,w->count,2,WHITE,NIGHT); night_text(484,44,MONO,"ROWS",ASH);
+        header_cluster(m,out,vol,fault);
         if (!w->count) {
             night_text(24,196,LARGE,"NO SCENE CAPTURED",WHITE);
             night_text(25,251,TEXT,"PLAY ONE COMPLETE BAR AFTER LAUNCH.",ASH);
@@ -300,8 +335,21 @@ static void flow_view(Machine *m,int first) {
             for (int k=0;k<16;k++) box(329+k*31,y-17,k%4==3?23:28,17,k>=w->run[i].bars?DECK:k%4?WHITE:HOT);
         }
         if (w->error) night_text(433,106,MONO,"APPEND EXCEEDS 64 ROWS",HOT);
-        else if (w->count>8) night_text(638,106,MONO,"L/R PAGE",ASH);
-        if (w->count) { guide(24,"A","APPEND"); guide(254,"ENTER","REPLACE SONG"); }
-        guide(624,"BACK","DISCARD");
+        else if (w->count>8) {
+            // Whole-list operations only, so no row cursor: show the page
+            // position instead (first-last of total).
+            unsigned last=w->bar+8<w->count?w->bar+8:w->count;
+            night_text(638,106,MONO,"L/R",ASH);
+            number(690,107,MONO,w->bar+1,2,WHITE,NIGHT);
+            night_text(720,106,MONO,"-",ASH);
+            number(736,107,MONO,last,2,WHITE,NIGHT);
+            night_text(766,106,MONO,"/",ASH);
+            number(782,107,MONO,w->count,2,WHITE,NIGHT);
+        }
+        if (w->count) {
+            guide_row(458,NIGHT,(GuidePair[]){{"A","APPEND"},{"ENT",w->confirm?"CONFIRM":"REPLACE SONG"},{"BACK",w->confirm?"CANCEL":"DISCARD"}},3);
+            number(758,458,MONO,bars,2,WHITE,NIGHT); night_text(766,457,MONO,"BARS",ASH);
+        }
+        else guide(624,"BACK",w->confirm?"CANCEL":"DISCARD");
     }
 }

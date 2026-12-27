@@ -1,0 +1,7 @@
+.cache/
+build/
+vendor/
+__pycache__/
+binar-y*.img
+binar-y*.img.sha256
+binar-y.zip

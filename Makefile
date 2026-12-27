@@ -5,7 +5,7 @@ ARM := $(CROSS_COMPILE)gcc
 WARN := -Wall -Wextra -Werror
 SRC := src/eco.c src/power.c src/touch.c src/probe.c src/perf.c src/start.S src/runtime.c src/sd.c src/storage.c src/main.c src/usb_midi.c src/midi.c src/ui.c src/machine.c src/synth.c src/audio.c src/dma.c
 FLAGS := -mcpu=arm926ej-s -marm -ffunction-sections -mfloat-abi=soft -Os -g -ffreestanding -fno-builtin -nostdlib $(WARN)
-.PHONY: all check emulate clean
+.PHONY: all check check-host emulate clean distclean
 all: build/TRACE.BIN build/brain.zImage build/BINAR-Y.BIN build/PERF.BIN
 build/TRACE.BIN: tools/trace.py | build
 	python3 -c "from tools.trace import create; from pathlib import Path; Path('$@').write_bytes(create())"
@@ -37,7 +37,13 @@ build/mod_probe: tests/mod_probe.c src/machine.c src/midi.c src/synth.c src/mach
 build/soundcheck/fold-mod.wav: build/mod_probe
 	mkdir -p build/soundcheck
 	build/mod_probe > $@
-check: all build/instrument build/perf build/rhythm build/soundcheck/fold-mod.wav build/unit build/soak build/ui build/storage midi
+check: all midi build/soundcheck/fold-mod.wav check-host
+	build/unit $(wildcard $(DTDIR)/imx28-pwsh[45].dtb)
+	python3 tests/header.py build/brain.zImage
+# Host-only suite: no cross compiler required. Fixtures are prerequisites,
+# so a fresh tree works without running the ARM build first.
+.PHONY: check-host
+check-host: build/BINAR-Y.BIN build/PERF.BIN build/TRACE.BIN build/instrument build/perf build/rhythm build/ui build/storage build/unit build/soak build/workflow build/demo build/library-test midi
 	build/instrument
 	build/perf
 	python3 tests/perf_report.py
@@ -47,8 +53,8 @@ check: all build/instrument build/perf build/rhythm build/soundcheck/fold-mod.wa
 	build/ui
 	python3 tests/screen.py
 	build/soak
-	build/unit $(wildcard $(DTDIR)/imx28-pwsh[45].dtb)
-	python3 tests/header.py build/brain.zImage
+	build/unit
+	build/workflow
 emulate: check
 	python3 tests/fetch_dtbs.py
 	PYTHONPATH=.cache/py python3 tests/emulate.py $(DTDIR)
@@ -60,11 +66,13 @@ emulate: check
 	PYTHONPATH=.cache/py python3 tests/usb.py $(CROSS_COMPILE)nm
 	PYTHONPATH=.cache/py:tools python3 tests/probe.py $(CROSS_COMPILE)nm
 clean:
-	rm -f build/TRACE.BIN build/demo $(foreach name,SET PRESS RIVET BREACH SPLIT,$(addprefix build/demos/$(name).,BIN raw wav))
-	rm -f build/instrument build/alter.png build/touch.png build/ghost.png build/dual.png build/bit-live.png build/keytest.png build/unit-one.png build/alter.rgb565 build/touch.rgb565 build/ghost.rgb565 build/dual.rgb565 build/bit-live.rgb565 build/keytest.rgb565 build/unit-one.rgb565 build/perf build/perf-demo.html build/perf-demo.csv build/perf-demo-cases.csv build/perf-demo-voices.csv build/perf-sim.bin build/clock-sim.bin build/PERF.BIN build/perf.png build/perf.rgb565 build/rhythm build/mod_probe build/soundcheck/fold-mod.wav build/binar-y-midi build/poly.rgb565 build/poly.png build/trig.rgb565 build/trig.png build/mod.rgb565 build/mod.png build/groove.rgb565 build/groove.png build/motion.rgb565 build/motion.png build/route.png build/route.rgb565 build/brain.elf build/brain.map build/brain.zImage build/unit build/soak build/ui build/storage build/boot.png build/screen.png build/scene.png build/scene.rgb565 build/chain.png build/chain.rgb565 build/chain-live.png build/chain-live.rgb565 build/picker.png build/picker.rgb565 build/boot.rgb565 build/screen.rgb565 build/song.png build/empty.png build/end.png build/song.rgb565 build/empty.rgb565 build/end.rgb565 build/ready.rgb565 build/edit.rgb565 build/order.rgb565 build/outro.rgb565 build/ready.png build/edit.png build/order.png build/outro.png build/voice.png build/tones.png build/tones.rgb565 build/pcm.rgb565 build/pcm.png build/bits.png build/voice.rgb565 build/bits.rgb565
+	rm -rf build
+distclean: clean
+	rm -rf vendor
+	rm -f binar-y*.img binar-y*.img.sha256 binar-y.zip
 build/ui: src/perf.c src/perf.h src/midi.h src/ui.c src/ui.h src/type.inc src/board.h src/machine.h src/machine.c src/midi.c src/synth.c tests/ui.c | build
 	$(CC) -Isrc -DUI_TEST -std=c11 $(WARN) -O2 src/ui.c src/machine.c src/midi.c src/synth.c src/perf.c tests/ui.c -o $@
-build/storage: src/perf.h src/storage.c src/storage.h src/machine.h src/machine.c src/midi.c src/midi.h src/synth.c tests/storage.c | build
+build/storage: src/perf.h src/storage.c src/storage.h src/machine.h src/machine.c src/midi.c src/midi.h src/synth.c tests/storage.c build/BINAR-Y.BIN | build
 	$(CC) -Isrc -std=c11 $(WARN) -O2 src/machine.c src/midi.c src/synth.c tests/storage.c -o $@
 .PHONY: check-fat
 check-fat: all
@@ -88,7 +96,7 @@ release: emulate check-fat check-ce sd
 	PYTHONPATH=.cache/py:tools python3 tests/auto_diag.py $(DTDIR)
 	python3 tools/release.py
 
-build/perf: src/perf.h src/perf.c src/machine.h src/machine.c src/midi.c src/midi.h src/synth.c src/storage.c src/storage.h tests/perf.c | build
+build/perf: src/perf.h src/perf.c src/machine.h src/machine.c src/midi.c src/midi.h src/synth.c src/storage.c src/storage.h tests/perf.c build/PERF.BIN | build
 	$(CC) -Isrc -std=c11 $(WARN) -O2 src/machine.c src/midi.c src/synth.c src/storage.c src/perf.c tests/perf.c -o $@
 
 build/brain.elf build/ui build/mod_probe build/perf build/binar-y-midi build/storage build/soak build/unit build/rhythm: src/instrument.inc
@@ -142,6 +150,10 @@ check-trace: ce-trace trial
 build/brain.elf build/trial.elf build/unit build/storage build/demo build/ui build/soak build/rhythm build/perf build/mod_probe build/instrument build/binar-y-midi: src/library.inc
 build/brain.elf build/trial.elf build/storage build/demo build/binar-y-midi build/perf: src/library_sd.inc
 build/brain.elf build/trial.elf build/ui: src/library_ui.inc
+# Translation units include more headers and .inc files than their rules
+# name. Depend on all of them: the SD image bundles the sources, so an
+# include-only edit must never leave a stale binary beside newer sources.
+build/brain.elf build/trial.elf build/ui build/unit build/storage build/demo build/soak build/rhythm build/perf build/mod_probe build/instrument build/binar-y-midi build/library-test build/workflow: $(wildcard src/*.h src/*.inc)
 
 build/library-test: tests/library.c src/storage.c src/library_sd.inc src/library.inc src/machine.c src/synth.c src/midi.c src/machine.h src/storage.h src/sampler.inc src/instrument.inc | build
 	$(CC) -Isrc -std=c11 $(WARN) -O2 tests/library.c src/machine.c src/midi.c src/synth.c -o $@
@@ -154,7 +166,6 @@ build/workflow: tests/workflow.c src/machine.c src/machine.h src/synth.c src/mid
 .PHONY: check-workflow
 check-workflow: build/workflow
 	build/workflow
-check: check-workflow
 
 vendor/boot.zip: tools/prepare_boot.sh tools/quiet_boot.sh tools/boot_bundle.py docs/boot-sources.md
 	CROSS_COMPILE="$(CROSS_COMPILE)" bash tools/prepare_boot.sh

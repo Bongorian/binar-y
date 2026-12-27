@@ -742,7 +742,7 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
     uint64_t prev=0,stable=(1u<<N)|(1u<<P)|(1u<<ENTER)|(1u<<UP)|(1u<<LISTEN)|(1ull<<SPACE5)|(1ull<<KEY_S);
     unsigned last_pixel=0;
     unsigned count=0, last_step=0, last_move=0, last_scan=us(), last_draw=us()-40000;
-    uint32_t clock=us(), fraction=0, raw_since=0;
+    uint32_t clock=us(), fraction=0, raw_since=0, last_repeat=0;
     for (;;) {
         service();
         if (automatic && (automatic<AUTO_DONE || queued_test)) {
@@ -809,8 +809,8 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
             int action=touch_poll(&m,now);
             if (live_test() && !was_down && touch.down) ++live_contacts;
             if (action) dirty=1;
-            if (action>=TAP_HP && action<=TAP_SPK && !automatic && output_strip(&m)) {
-                select_output(action==TAP_HP?HP:action==TAP_SPK?SPK:OFF);
+            if (action==TAP_OUT && !automatic) {
+                select_output(sound==HP?SPK:sound==SPK?OFF:HP);
                 clock=now=us();
             }
             if (action==2 && m.tone_pick && !m.playing &&
@@ -864,11 +864,36 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
             count=k==prev?count+1:1;
             prev=k;
             perf_scan(interval,count==3 && (k & ~stable)?now-raw_since:0);
+            // Hold-to-repeat for value and cursor keys only. A held key is
+            // re-dispatched as a fresh edge after a 300 ms delay, then every
+            // 75 ms. Toggles, transport and destructive keys never repeat.
+            // Modal editors where a repeated key would toggle or type text
+            // (SAMPLE, HOME, the file library) and the stage volume keys
+            // reached via LEFT/RIGHT during playback are excluded. On the
+            // PERF page, the tone picker and the route page, LEFT/RIGHT
+            // cycle a selection or a channel, so they do not repeat either:
+            // a held key must not spin a setting past its target.
+            int repeated=0;
+            if (count>3 && k && !(k&(k-1)) && now-raw_since>=300000 &&
+                now-last_repeat>=75000 && !m.sampler.open && !m.home &&
+                !library.page &&
+                (!m.playing || (k!=1u<<LEFT && k!=1u<<RIGHT)) &&
+                ((k!=1u<<LEFT && k!=1u<<RIGHT) ||
+                 (!monitor.page && !m.tone_pick && !m.route_page)) &&
+                (k==1u<<E || k==1u<<R || k==1u<<G || k==1u<<H ||
+                 k==1u<<Z || k==1u<<X || k==1u<<LEFT || k==1u<<RIGHT)) {
+                stable=0;
+                count=3;
+                last_repeat=now;
+                repeated=1;
+            }
             if (count==3) {
                 uint64_t down=k & ~stable;
                 if (m.play.page==TEST_VIEW && k!=stable) { touch.keys=k; dirty=1; }
                 if (m.play.pad) { instrument_release(&m,k); dirty=1; }
-                if (automatic==AUTO_DONE && down)
+                // A repeat is not a new key press: keep it out of the
+                // diagnostic key history.
+                if (automatic==AUTO_DONE && down && !repeated)
                     key_history[key_seq++%5]=down;
                 stable=k;
                 if (down && m.storage!=SD_BUSY && monitor.message!=LOG_BUSY) {
@@ -895,6 +920,20 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                             if (k!=down || (down!=(1u<<BACK) && down!=(1u<<ENTER))) continue;
                             if (monitor.usb) probe_close();
                             automatic=queued_test=live_only=0;
+                            dirty=1;
+                            continue;
+                        }
+                        // SHIFT macro chords (tempo, undo) are handled by
+                        // panel_key itself; every other gate below only
+                        // ever sees single keys, so admit the chords here
+                        // or they would be discarded as ambiguous input.
+                        // The test is on the HELD mask k: down is an edge
+                        // mask, and a natural chord press edges SHIFT and
+                        // the second key in separate scans, so down never
+                        // contains both bits. down itself only has to be
+                        // nonzero (this scan brought a new edge).
+                        if (!monitor.page && m.column5 && down && macro_chord(k)) {
+                            down=k=panel_key(&m,k,sound<=OFF);
                             dirty=1;
                             continue;
                         }

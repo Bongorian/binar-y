@@ -61,7 +61,23 @@ uint64_t keys(int model, const uint8_t raw[7]) {
 }
 
 // The caller supplies a zero-initialized machine. No demo notes at boot.
+// Factory wavetable bank: sine, saw, square, triangle, pulse, fall, organ,
+// grit steps. The WAVE editor starts from these; a song file's wave page
+// replaces them on load.
+static const int8_t factory_waves[WAVES][WAVE_POINTS]={
+    {0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25,0,-25,-49,-71,-90,-106,-117,-125,-127,-125,-117,-106,-90,-71,-49,-25},
+    {-127,-119,-111,-102,-94,-86,-78,-70,-61,-53,-45,-37,-29,-20,-12,-4,4,12,20,29,37,45,53,61,70,78,86,94,102,111,119,127},
+    {100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,-100,-100,-100,-100,-100,-100,-100,-100,-100,-100,-100,-100,-100,-100,-100,-100},
+    {-127,-111,-95,-79,-64,-48,-32,-16,0,16,32,48,64,79,95,111,127,110,93,76,59,42,25,8,-8,-25,-42,-59,-76,-93,-110,-127},
+    {110,110,110,110,110,110,110,110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110,-110},
+    {127,119,111,102,94,86,78,70,61,53,45,37,29,20,12,4,-4,-12,-20,-29,-37,-45,-53,-61,-70,-78,-86,-94,-102,-111,-119,-127},
+    {0,45,82,106,114,108,93,73,55,42,36,34,34,32,25,14,0,-14,-25,-32,-34,-34,-36,-42,-55,-73,-93,-108,-114,-106,-82,-45},
+    {-38,-38,-38,-38,-82,-82,-82,-82,-19,-19,-19,-19,46,46,46,46,-108,-108,-108,-108,-102,-102,-102,-102,90,90,90,90,17,17,17,17},
+};
+void wave_defaults(Machine *m) { __builtin_memcpy(m->waves,factory_waves,sizeof factory_waves); }
+
 void machine_init(Machine *m) {
+    wave_defaults(m);
     m->bpm=120;
     m->fx.steps=3;
     m->fx.feedback=4;
@@ -71,7 +87,7 @@ void machine_init(Machine *m) {
         m->routing.channel[t]=t;
         m->tracks[t].level=16;
         for (unsigned i=0;i<SLOTS;++i)
-            m->bank[t][i].live=(Patch){RASP,0,6,2,0};
+            m->bank[t][i].live=(Patch){RASP,0,6,2,0,0,0};
         voice_reset(&m->voice[t]);
     }
 }
@@ -324,10 +340,10 @@ static unsigned pick_tone(Machine *m,uint64_t down) {
         return down==1ull<<V?1u<<V:0;
     }
     unsigned first=m->tone_pick==2?TONES:0;
-    unsigned rows=first?6:8;
+    unsigned rows=first?7:8;
     unsigned i=m->tone_choice;
-    unsigned side=i>=EXTRA?(i-EXTRA)/2:first?(i-first)/4:i/8;
-    unsigned row=i>=EXTRA?4+(i&1):first?(i-first)%4:i%8;
+    unsigned side=i>=EXTRA?(i==WTAB?0:(i-EXTRA)/2):first?(i-first)/4:i/8;
+    unsigned row=i>=EXTRA?(i==WTAB?6:4+(i&1)):first?(i-first)%4:i%8;
     if (down==1ull<<UP || down==1ull<<SPACE_OR_DOWN) {
         unsigned step=down==1ull<<UP?rows-1:1;
         m->tone_choice=tone_cell(m->tone_pick,side,(row+step)%rows);
@@ -525,7 +541,9 @@ static unsigned motion_key(Machine *m,uint64_t k) {
         return 0;
     }
     if (k==1u<<A || k==1ull<<ERASE) {
-        m->motion_tab=k==1ull<<ERASE?(m->motion_tab==MOTION_TRIG?MOTION_MIDI:MOTION_TRIG):
+        // A and ERASE are a true pair: forward and reverse tab walks over
+        // all four tabs (L1 grammar; the old TRIG<->MIDI jump is gone).
+        m->motion_tab=k==1ull<<ERASE?(m->motion_tab+MOTION_TABS-1)%MOTION_TABS:
             (m->motion_tab+1)%MOTION_TABS;
         m->lane=0;
         return 0;
@@ -585,13 +603,67 @@ static unsigned motion_key(Machine *m,uint64_t k) {
     return 0;
 }
 
+static void reset_audio(Machine *m);
+static void wave_audition(Machine *m) {
+    if (m->playing) return;
+    m->audition=(Patch){WTAB,1,6,0,0,0,m->wave_no};
+    m->audition_note=5;
+    m->audition_tick=0;
+    reset_audio(m);
+    m->notice=AUDITION;
+}
+
+// The WAVE editor: one 32-point table fills the screen, the cursor walks
+// point by point and every edit auditions immediately (LSDJ grammar).
+// Z/X walk, E/R set the value, G/H coarsely, U/D change the bank slot,
+// I cycles a factory shape into the slot, DEL zeroes it, BACK returns.
+static unsigned wave_key(Machine *m,uint64_t k) {
+    m->notice=NORMAL;
+    int8_t *w=m->waves[m->wave_no];
+    if (k==1ull<<BACK) { m->wave_page=0; return 0; }
+    if (k==1ull<<Z || k==1ull<<LEFT) m->wave_pos=(m->wave_pos-1)&(WAVE_POINTS-1);
+    else if (k==1ull<<X || k==1ull<<RIGHT) m->wave_pos=(m->wave_pos+1)&(WAVE_POINTS-1);
+    else if (k==1ull<<UP) m->wave_no=(m->wave_no-1)&(WAVES-1);
+    else if (k==1ull<<SPACE_OR_DOWN) m->wave_no=(m->wave_no+1)&(WAVES-1);
+    else if (k==1ull<<E || k==1ull<<R || k==1ull<<G || k==1ull<<H) {
+        int delta=k==1ull<<E?-1:k==1ull<<R?1:k==1ull<<G?-16:16;
+        int v=w[m->wave_pos]+delta;
+        w[m->wave_pos]=(int8_t)(v>127?127:v<-127?-127:v);
+        m->changed=1;
+        wave_audition(m);
+    }
+    else if (k==1ull<<I) {
+        int cur=-1;
+        for (int s=0;s<WAVES;++s) {
+            unsigned j=0;
+            while (j<WAVE_POINTS && w[j]==factory_waves[s][j]) ++j;
+            if (j==WAVE_POINTS) { cur=s; break; }
+        }
+        __builtin_memcpy(w,factory_waves[(cur+1)&(WAVES-1)],WAVE_POINTS);
+        m->changed=1;
+        wave_audition(m);
+    }
+    else if (k==1ull<<ERASE) {
+        __builtin_memset(w,0,WAVE_POINTS);
+        m->changed=1;
+        wave_audition(m);
+    }
+    else if (k==1ull<<SYMBOL) wave_audition(m);
+    return 0;
+}
+
 // Consume pads before forwarding transport / hardware actions. This runs
 // once per debounced edge, never inside the sample loop or undo snapshots.
 unsigned stage_input(Machine *m,uint64_t down) {
     if (m->studio==PREP && (down&(down-1))) return 0;
     if (m->motion_page) return motion_key(m,down);
-    if (!m->route_page && !m->song.mode && !m->tone_pick && (!m->playing || m->studio) &&
+    if (m->wave_page) return wave_key(m,down);
+    if (m->fx_page && !m->playing) { fx_input(m,down); return 0; }
+    if (!m->route_page && (!m->song.mode || m->studio) && !m->tone_pick && (!m->playing || m->studio) &&
         down==1ull<<SPACE_OR_DOWN) {
+        // Coming from VOICE, land on MOD: the filter is the parameter the
+        // player most often wants next, and it has no VOICE field.
+        if (m->sound_page) m->motion_tab=MOTION_MOD;
         m->motion_page=1;
         m->notice=m->sound_page=0;
         return 0;
@@ -610,6 +682,11 @@ unsigned stage_input(Machine *m,uint64_t down) {
         else if (down==1u<<LEFT || down==1u<<RIGHT) {
             r->channel[m->track]=(r->channel[m->track]+(down==1u<<LEFT?15:1))&15;
             m->changed=1;
+        }
+        else if (down==1u<<G || down==1u<<H) {
+            // The coarse pair, as everywhere else: +-4, wrapping like L/R.
+            r->channel[m->track]=(r->channel[m->track]+(down==1u<<G?12:4))&15;
+            m->changed=1;
         } else for (unsigned t=0;t<TRACKS;++t) {
             if (down==1ull<<code[0][t]) m->track=t;
             if (down==1ull<<code[1][t]) {
@@ -620,7 +697,7 @@ unsigned stage_input(Machine *m,uint64_t down) {
         }
         return 0;
     }
-    if ((!m->playing || m->studio) && !m->song.mode &&
+    if ((!m->playing || m->studio) && (!m->song.mode || m->studio) &&
         (m->tone_pick || down==1ull<<ERASE)) return pick_tone(m,down);
     if (!m->playing && m->song.mode && !m->bits &&
         (m->scene_pick || down==1ull<<ERASE)) {
@@ -643,8 +720,6 @@ unsigned stage_input(Machine *m,uint64_t down) {
         if ((!m->column5 && down==1u<<V) || down==1u<<SYMBOL || down==1u<<MUTE_TRACK) return (unsigned)down;
         if (down==1u<<LEFT) return 1u<<Q;
         if (down==1u<<RIGHT) return 1u<<W;
-        if (down==1ull<<TEMPO_DEC) return 1u<<G;
-        if (down==1ull<<TEMPO_INC) return 1u<<H;
         fx_input(m,down);
         return 0;
     }
@@ -709,8 +784,6 @@ unsigned stage_input(Machine *m,uint64_t down) {
     if (down & (down-1)) return 0;
     if (down==1u<<LEFT) return 1u<<Q;
     if (down==1u<<RIGHT) return 1u<<W;
-    if (down==1ull<<TEMPO_DEC) return 1u<<G;
-    if (down==1ull<<TEMPO_INC) return 1u<<H;
     if (down==1u<<UP && m->song.mode) return 1u<<A;
     return (unsigned)down & ((1u<<V)|(1u<<LEFT)|(1u<<RIGHT)|(1u<<SHIFT)|
            (1u<<BACK)|(1u<<LISTEN)|(1u<<PREV_TRACK)|(1u<<NEXT_TRACK)|
@@ -779,6 +852,17 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
     if (edge) lane=visited=0;
     if (m->flow.page) return flow_touch(m,x,y,edge);
     if (flow_touch(m,x,y,edge)) return 1;
+    if (m->wave_page) {
+        // Plot geometry matches wave_view: columns from x=44, pitch 24,
+        // zero at y=218, one pixel per unit. Dragging paints the value.
+        if (x<32 || x>=824 || y<80 || y>=356) return 0;
+        m->wave_pos=(x-44)/24;
+        int v=(218-(int)y);
+        m->waves[m->wave_no][m->wave_pos]=(int8_t)(v>127?127:v<-127?-127:v);
+        m->changed=1;
+        if (edge) wave_audition(m);
+        return 1;
+    }
     if (m->scene_pick && !m->playing) {
         if (!edge || x<451 || x>=831 || y<125 || y>=400) return 0;
         unsigned dx=x-451,dy=y-125;
@@ -789,8 +873,8 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
     }
     if (m->tone_pick && !m->playing) {
         if (!edge || x%427<24 || x%427>=404 || y<115) return 0;
-        unsigned row=(y-115)/(m->tone_pick==2?50:38);
-        if (row>=(m->tone_pick==2?6u:8u)) return 0;
+        unsigned row=(y-115)/(m->tone_pick==2?43:38);
+        if (row>=(m->tone_pick==2?7u:8u)) return 0;
         m->tone_choice=tone_cell(m->tone_pick,x/427,row);
         return 2;
     }
@@ -982,7 +1066,7 @@ static void song_edit(Machine *m,unsigned k) {
         return;
     }
     if (!(k&((1u<<FLIP)|(1u<<C)|(1u<<D)|(1u<<LEFT)|(1u<<RIGHT)|(1u<<Z)|(1u<<X)|
-             (1u<<E)|(1u<<R)|(1u<<J)|(1u<<L)|(1u<<Y)|(1u<<I)))) return;
+             (1u<<E)|(1u<<R)|(1u<<G)|(1u<<H)|(1u<<J)|(1u<<L)|(1u<<Y)|(1u<<I)))) return;
     if (m->playing) { m->notice=STOP_FIRST; return; }
     s->ended=0;
     s->pass=0;
@@ -1035,7 +1119,9 @@ static void song_edit(Machine *m,unsigned k) {
         i=dest;
     } else if (k==(1u<<Z) || k==(1u<<X)) {
         s->row[i].part[m->track].pair=(s->row[i].part[m->track].pair+(k==(1u<<Z)?3:1))%4;
-    } else if (k==(1u<<E) && s->row[i].bars>1) --s->row[i].bars;
+    } else if (k==(1u<<G)) s->row[i].bars=bound((int)s->row[i].bars-4,1,MAX_BARS);
+    else if (k==(1u<<H)) s->row[i].bars=bound((int)s->row[i].bars+4,1,MAX_BARS);
+    else if (k==(1u<<E) && s->row[i].bars>1) --s->row[i].bars;
     else if (k==(1u<<R) && s->row[i].bars<MAX_BARS) ++s->row[i].bars;
     else return;
     song_select(m,i);
@@ -1102,12 +1188,17 @@ static void bar_end(Machine *m) {
 
 static void adjust(Patch *p,unsigned field,int delta) {
     if (field==MODEL) { cycle_tone(p,delta,0); return; }
-    uint8_t *values[]={&p->tone,&p->octave,&p->gate,&p->drive,&p->crush};
-    static const int maximum[]={TONES-1,2,8,15,15};
-    int n=field==GATE?(int)gate_units(*p):*values[field];
-    n+=delta;
-    if (field==CRUSH && n>0 && (unsigned)n>max_crush(p->tone)) return;
-    if (n>maximum[field] || n<(field==GATE)) return;
+    uint8_t *values[]={&p->tone,&p->octave,&p->gate,&p->drive,&p->crush,&p->decay,&p->color};
+    static const int maximum[]={TONES-1,2,8,15,15,15,15};
+    int lo=field==GATE?1:0,hi=maximum[field];
+    if (field==CRUSH && hi>(int)max_crush(p->tone)) hi=max_crush(p->tone);
+    if (field==VCOLOR && p->tone==WTAB) hi=WAVES-1; // COLOR selects the wave
+    int cur=field==GATE?(int)gate_units(*p):*values[field];
+    // Clamp instead of rejecting, so a coarse step still lands on the
+    // boundary value instead of feeling dead near the end of a range.
+    int n=cur+delta;
+    if (n>hi) n=cur>hi?cur:hi;
+    if (n<lo) n=lo;
     *values[field]=field==GATE?n%8:n;
 }
 
@@ -1123,20 +1214,30 @@ static void change(Machine *m,unsigned pressed) {
         if (m->song.mode) song_select(m,m->song.pos);
         return;
     }
-    unsigned bpm=m->bpm;
-    if ((pressed & (1u<<G)) && m->bpm>50) m->bpm-=5;
-    if ((pressed & (1u<<H)) && m->bpm<200) m->bpm+=5;
-    if (bpm!=m->bpm) m->changed=1;
+    // Tempo is not on G/H any more: it is a SHIFT-chord macro in
+    // panel_key, so plain value keys can never change it by accident.
+    int sound=(!m->playing || m->studio) && m->sound_page;
     if ((pressed & (1u<<V)) || (m->song.mode && pressed==(1u<<UP)))
         m->audition_note=0;
-    if (m->song.mode) { song_edit(m,pressed); return; }
+    // A playing song is not a dead end: SHIFT enters the same studio the
+    // pattern player gets (VOICE over the sounding pattern, then GRID),
+    // SPACE reaches MOTION from there, and HOME returns to the song.
+    if (m->song.mode && m->playing && pressed==(1u<<SHIFT)) {
+        if (!m->studio) m->studio=m->sound_page=1;
+        else m->sound_page^=1;
+        return;
+    }
+    if (m->song.mode && !sound) {
+        if (!(m->playing && (pressed==(1u<<G) || pressed==(1u<<H))))
+            song_edit(m,pressed);
+        return;
+    }
     if (pressed==(1u<<SHIFT)) {
         if (m->playing && !m->studio) m->studio=m->sound_page=1;
         else m->sound_page^=1;
         return;
     }
     int studio=!m->playing || m->studio;
-    int sound=studio && m->sound_page;
     if (pressed==(1u<<FLIP)) {
         m->tracks[m->track].next^=1;
         if (!m->playing) m->tracks[m->track].slot=m->tracks[m->track].next;
@@ -1169,8 +1270,28 @@ static void change(Machine *m,unsigned pressed) {
         pat->locks ^= bit;
     }
     Patch *p=patch_at(pat,m->cursor);
+    if (sound && pressed==(1u<<ENTER) && p->tone==WTAB) {
+        m->wave_page=1;
+        m->wave_no=p->color&(WAVES-1);
+        m->wave_pos=0;
+        return;
+    }
     if (pressed & (1u<<A)) cycle_tone(p,1,1);
-    if (pressed & (1u<<I)) p->octave=p->octave==2?0:p->octave+1;
+    // On the VOICE filter fields, I is FILL (as on the MOTION pages),
+    // not the GRID octave cycle.
+    int fill_field=sound && (m->field==VCUT || m->field==VRES);
+    if ((pressed & (1u<<I)) && !fill_field) p->octave=p->octave==2?0:p->octave+1;
+    if (studio && fill_field && pressed==(1u<<I)) {
+        unsigned lane=m->field==VCUT?CUTOFF:RESONANCE;
+        Motion *mo=&pat->motion;
+        uint8_t value=mo->mod[lane][m->cursor],before_filter=mo->filter;
+        int dirty=0;
+        for (unsigned i=0;i<16;++i)
+            if (mo->mod[lane][i]!=value) { mo->mod[lane][i]=value; dirty=1; }
+        if (value && !mo->filter) mo->filter=1;
+        if (dirty || mo->filter!=before_filter) m->changed=1;
+        return;
+    }
     if (studio && pressed==(1u<<J)) {
         m->clip=(Clip){.patch=*p,.valid=1,.note=*v,.locked=!!(pat->locks&bit),
                        .send=pat->motion.send[m->cursor],.dual=pat->motion.dual[m->cursor],.time=pat->motion.time[m->cursor],.trigger=pat->motion.rhythm.step[m->cursor]};
@@ -1207,21 +1328,44 @@ static void change(Machine *m,unsigned pressed) {
             *trig=clip.trigger;
             *v=clip.note;
             pat->locks&=~bit;
-            if (*v && (clip.locked || patch_code(clip.patch)!=patch_code(pat->live))) {
+            if (*v && (clip.locked || patch_id(clip.patch)!=patch_id(pat->live))) {
                 pat->stored[m->cursor]=clip.patch;
                 pat->locks|=bit;
             }
             p=patch_at(pat,m->cursor);
         }
     }
-    if (studio && (pressed==1u<<E || pressed==1u<<R)) {
-        int delta=pressed==1u<<E?-1:1;
+    if (studio && (pressed==1u<<E || pressed==1u<<R ||
+                   (sound && (pressed==1u<<G || pressed==1u<<H)))) {
+        int delta=pressed==1u<<E?-1:pressed==1u<<R?1:pressed==1u<<G?-4:4;
         if (sound && m->field==LEVEL) {
             Track *tr=&m->tracks[m->track];
-            if ((unsigned)(tr->level+delta)<=16) {
-                tr->level+=delta;
+            int level=bound((int)tr->level+delta,0,16);
+            if (level!=(int)tr->level) {
+                tr->level=level;
                 m->changed=1;
             }
+        } else if (sound && m->field==MODEL) {
+            int step=delta<0?-1:1;
+            for (int i=0;i<4;++i) adjust(p,MODEL,step);
+        } else if (sound && m->field==VTYPE) {
+            // The filter type lives on the pattern, like its lanes; VOICE
+            // edits it in place so sound design completes on one page (L2).
+            Motion *mo=&pat->motion;
+            uint8_t before=mo->filter;
+            edit_mod(mo,3,m->cursor,delta,0);
+            if (mo->filter!=before) m->changed=1;
+        } else if (sound && (m->field==VCUT || m->field==VRES)) {
+            // The pattern filter is edited in place, with MOTION / MOD
+            // semantics: stored value is display+1, 0 inherits the default,
+            // and touching a lane enables the filter (LP) when it was off.
+            // G/H are the +-8 coarse keys here, as on the MOD page itself.
+            unsigned lane=m->field==VCUT?CUTOFF:RESONANCE;
+            Motion *mo=&pat->motion;
+            uint8_t before=mo->mod[lane][m->cursor],before_filter=mo->filter;
+            edit_mod(mo,lane,m->cursor,(pressed==1u<<G || pressed==1u<<H)?delta*2:delta,0);
+            if (mo->mod[lane][m->cursor]!=before || mo->filter!=before_filter)
+                m->changed=1;
         } else if (sound) adjust(p,m->field,delta);
         else if (*v) *v=1+(*v-1+12+delta)%12;
         else *v=delta<0?12:1;
@@ -1231,7 +1375,7 @@ static void change(Machine *m,unsigned pressed) {
     if (!studio && (pressed & (1u<<J)) && p->crush) --p->crush;
     if (!studio && (pressed & (1u<<L)) && p->crush<max_crush(p->tone)) ++p->crush;
     if (*v!=before_note || pat->locks!=before_locks ||
-        patch_code(*p)!=patch_code(before)) m->changed=1;
+        patch_id(*p)!=patch_id(before)) m->changed=1;
     if (pressed & (1u<<V)) {
         for (unsigned t=0;t<TRACKS;++t) m->tracks[t].next=m->tracks[t].slot;
         m->studio=0;
@@ -1671,7 +1815,7 @@ static void mix_span(Machine *m,uint32_t *out,unsigned n) {
             for (unsigned j=0;j<points;++j) sum[j]=0;
             any=1;
         }
-        if (m->play.page==TOUCH_VIEW || h->blend || p->motion.dual[h->index] || v->color)
+        if (m->play.page==TOUCH_VIEW || h->blend || p->motion.dual[h->index] || v->color || patch.color)
             color_patch(m,t,p,h,&patch);
         unsigned amount=(sends>>t)&1?m->fx.send[t]:0;
         unsigned lock=p->motion.send[h->index];
@@ -1765,13 +1909,153 @@ uint32_t frame(Machine *m) {
 // Physical SH5 front panel. Keep raw matrix identities for KEY TEST and
 // translate single edges only, before the shared sequencer handles actions.
 #define BUTTON(id) (1ull<<(id))
+// Close every page family and return to the stage root. Used by the
+// top-row origin keys; the sampler draft is discarded exactly as BACK
+// discards it, and a pad page is reset the way the HOME key resets it.
+static void close_pages(Machine *m) {
+    if (m->sampler.open) {
+        sample_render(m->sampler.slot,&m->cuts[m->sampler.slot],0);
+        m->sampler.open=0;
+    }
+    if (m->play.page) instrument_reset(m);
+    if (m->studio==PREP) m->studio=0;
+    library.page=0;
+    m->home=0;
+    m->tone_pick=m->scene_pick=m->route_page=m->motion_page=m->fx_page=0;
+    m->wave_page=m->bits=m->flow.page=m->flow.detail=m->learn=0;
+    m->sound_page=m->scenes.armed=0;
+}
+
+// The seven top-row keys are screen origins (user direction 2026-12-27):
+// left to right they follow the workflow — LIBRARY, GRID, VOICE, MOTION,
+// SONG, PARTS, LIVE/FX — and jump there from anywhere, playing or not.
+// The LIVE/FX key cycles FX -> pad pages -> live root inside its family.
+static uint64_t origin_go(Machine *m,unsigned origin,int off) {
+    // Pressing the VOICE origin while already in VOICE opens the tone
+    // picker, the family's front door; pressing it in the picker returns
+    // to VOICE (the close_pages path below).
+    if (origin==3 && m->sound_page && !m->motion_page && !m->wave_page &&
+        !m->flow.page && !library.page && !m->home && !m->route_page &&
+        !m->scene_pick && !m->sampler.open && !m->tone_pick) {
+        pick_tone(m,0);
+        return 0;
+    }
+    // In song playback the SONG origin toggles the TAKE arm instead:
+    // recording the performance is the SONG family's live action. (The
+    // arm itself is flow_key's LIST handling, reused verbatim.)
+    if (origin==5 && m->playing && m->song.mode && !m->fx_page &&
+        !m->play.page && !m->motion_page && !m->sound_page && !m->wave_page &&
+        !library.page && !m->home && !m->route_page && !m->tone_pick &&
+        !m->scene_pick && !m->sampler.open) {
+        flow_key(m,BUTTON(LIST_KEY));
+        return 0;
+    }
+    // (No second-press child in SONG: the stopped Rireki press keeps its
+    // undo translation below, and the scene picker stays on HOME SCENES
+    // and the BEAT registration flow.)
+    if (origin==7 && m->playing && !m->motion_page && !m->sound_page &&
+        !m->wave_page && !m->flow.page && !library.page && !m->home &&
+        !m->route_page && !m->tone_pick && !m->scene_pick && !m->sampler.open) {
+        if (m->play.page) { instrument_reset(m); m->fx_page=0; return 0; }
+        if (m->fx_page) { m->fx_page=0; return BUTTON(MUTE_TRACK); }
+    }
+    int playing=m->playing;
+    close_pages(m);
+    switch (origin) {
+    case 1:
+        // The library is a HOME-attached page: main.c only routes keys
+        // to it while home is open, so the origin must open both. It
+        // must also be initialised the way the HOME menu initialises
+        // it — a fresh scan, or the locked notice while the output is
+        // live. Setting .page alone left a stale, un-scanned list in
+        // which nothing could be chosen.
+        if (off && !playing && !m->midi)
+            library=(Library){.page=FILES_VIEW,.action=LIB_SCAN};
+        else
+            library=(Library){.page=FILES_VIEW,.message=LIB_LOCKED};
+        m->home=1;
+        break;
+    case 2:
+        if (!playing) m->song.mode=0;
+        else if (m->song.mode) m->studio=1;
+        break;
+    case 3:
+        m->sound_page=1;
+        if (playing) m->studio=1;
+        break;
+    case 4: m->motion_page=1; m->motion_tab=0; break;
+    case 5:
+        if (!playing || m->song.length) m->song.mode=1;
+        break;
+    case 6:
+        if (m->song.length) parts_open(m);
+        else m->song.mode=1;
+        break;
+    case 7: m->fx_page=1; break;
+    }
+    return 0;
+}
+
 uint64_t panel_key(Machine *m,uint64_t k,int off) {
-    if (m->model!=5 || !k || (k&(k-1)) || m->play.page==TEST_VIEW) return k;
+    if (m->model!=5 || !k || m->play.page==TEST_VIEW) return k;
+    // Tempo is a macro (user direction 2026-12-27): it changes rarely and
+    // must never change by accident, so it lives behind SHIFT chords in
+    // every context — arrows step 1, G/H step 5.
+    if (m->column5 && k==(BUTTON(SHIFT)|BUTTON(UP))) {
+        if (m->bpm<200) { m->bpm++; m->changed=1; }
+        return 0;
+    }
+    if (m->column5 && k==(BUTTON(SHIFT)|BUTTON(SPACE_OR_DOWN))) {
+        if (m->bpm>50) { m->bpm--; m->changed=1; }
+        return 0;
+    }
+    if (m->column5 && k==(BUTTON(SHIFT)|BUTTON(H))) {
+        m->bpm=m->bpm>195?200:m->bpm+5; m->changed=1;
+        return 0;
+    }
+    if (m->column5 && k==(BUTTON(SHIFT)|BUTTON(G))) {
+        m->bpm=m->bpm<55?50:m->bpm-5; m->changed=1;
+        return 0;
+    }
+    // Undo is a macro too: SHIFT+BACK delivers the old Rireki (TEMPO_DEC)
+    // press to the flow pages, whose undo it drives. Inside the FINE
+    // detail the press is rewritten and left to the detail block below.
+    if (m->column5 && k==(BUTTON(SHIFT)|BUTTON(BACK))) {
+        if (m->flow.detail) k=BUTTON(TEMPO_DEC);
+        else if (m->flow.page) { flow_key(m,BUTTON(TEMPO_DEC)); return 0; }
+        else return 0;
+    }
+    if (k&(k-1)) return k;
     if (m->column5 && k==BUTTON(V) && !m->scene_pick &&
         !(m->playing && !m->studio && !m->play.page && !m->motion_page && !m->route_page)) return 0;
     if (k==BUTTON(TEMPO_INC)) return BUTTON(VOL_UP);
     if (k==BUTTON(MINUS5)) return BUTTON(VOL_DOWN);
     if (k==BUTTON(UNUSED56)) return 0;
+    // Top-row origin keys (SH5): Brain English / Kokugo / Eiwa / MyJisho /
+    // Rireki / Tool / Ichiran jump to their screen family from anywhere.
+    // The flow child pages (BEAT / DRAW / TAKE) are modal editors with
+    // uncommitted drafts, so origins wait until BACK leaves them. PARTS
+    // is itself an origin root, so origins stay live there.
+    if (m->column5 && !library.action && !m->flow.detail &&
+        (!m->flow.page || m->flow.page==PARTS_VIEW)) {
+        unsigned origin=
+            k==BUTTON(PREV_TRACK)?1:k==BUTTON(NEXT_TRACK)?2:k==BUTTON(EIWA)?3:
+            k==BUTTON(MUTE_TRACK)?4:k==BUTTON(TEMPO_DEC)?5:k==BUTTON(TOOLS_KEY)?6:
+            k==BUTTON(LIST_KEY)?7:0;
+        // One exception: Rireki at the SONG root keeps its in-place
+        // meaning — the song undo translation further down — because the
+        // take apply lands there with the undo armed and no other path
+        // reaches it. Everywhere else the origin jump wins.
+        int at_root=!m->sound_page && !m->motion_page && !m->wave_page &&
+            !m->bits && !m->tone_pick && !m->scene_pick && !m->route_page &&
+            !m->home && !library.page && !m->sampler.open && !m->play.page &&
+            !m->flow.page && !m->flow.detail;
+        if (origin==5 && m->song.mode && !m->playing && at_root) origin=0;
+        // Kokugo at the GRID root steps the edit track, its original job:
+        // an origin key must never look dead at its own root.
+        if (origin==2 && !m->song.mode && at_root) origin=0;
+        if (origin) return origin_go(m,origin,off);
+    }
     if (m->flow.detail) {
         if (k==BUTTON(BACK) || k==BUTTON(B_OR_M)) {
             m->motion_page=m->flow.detail=m->learn=0;
@@ -1792,14 +2076,12 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
     if (m->sampler.open) { sample_key(m,k,off); return 0; }
     if (m->column5 && !m->playing && !m->play.page && !m->home && !m->song.mode &&
         !m->motion_page && !m->route_page &&
-        (k==BUTTON(TOOLS_KEY) || (m->tone_pick==2 && k==BUTTON(B_OR_M)))) {
+        ((m->tone_pick==2 || m->sound_page) && k==BUTTON(B_OR_M))) {
         unsigned tone=m->tone_pick?m->tone_choice:patch_at(current(m),m->cursor)->tone;
         sample_open(m,is_pcm(tone)?tone-TONES:0);
         return 0;
     }
-    if (m->column5 && m->playing && !m->studio && !m->play.page && !m->motion_page &&
-        !m->route_page && k==BUTTON(TOOLS_KEY)) return BUTTON(LISTEN);
-    if (k==BUTTON(TOOLS_KEY)) k=BUTTON(HOME_KEY);
+    if (k==BUTTON(TOOLS_KEY) && !m->column5) k=BUTTON(HOME_KEY);
     if (m->studio==PREP) {
         Track *tr=&m->tracks[m->track];
         Pattern *dst=&m->bank[m->track][tr->slot^1];
@@ -1829,7 +2111,7 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
             k==BUTTON(I) || k==BUTTON(J) || k==BUTTON(L)) return k;
         return 0;
     }
-    if (k==BUTTON(LIST_KEY)) {
+    if (k==BUTTON(LIST_KEY) && !m->column5) {
         if (m->playing || m->play.page || m->bits || m->route_page || m->motion_page) return 0;
         m->home=0;
         return BUTTON(ERASE);
@@ -1840,9 +2122,9 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
         if (m->column5 && m->playing && !m->studio && !m->play.page && !m->motion_page) return k;
         return BUTTON(V);
     }
-    if (k==BUTTON(EIWA)) {
+    if (k==BUTTON(EIWA) && !m->column5) {
         if (m->play.page || m->home || m->tone_pick || m->scene_pick || m->route_page || m->motion_page) return 0;
-        return m->playing?(m->column5?0:BUTTON(LISTEN)):BUTTON(SYMBOL);
+        return m->playing?BUTTON(LISTEN):BUTTON(SYMBOL);
     }
     if (k==BUTTON(L) && m->column5 && m->playing && !m->studio && !m->play.page &&
         !m->fx_page && !m->motion_page && !m->route_page && !m->song.mode) {
@@ -1857,7 +2139,7 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
     }
     if (m->home) {
         if (k==BUTTON(UP) || k==BUTTON(SPACE_OR_DOWN)) {
-            unsigned n=8;
+            unsigned n=10;
             m->home=1+(m->home+(k==BUTTON(UP)?n-2:0))%n;
             return 0;
         }
@@ -1865,8 +2147,15 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
         m->home=0;
         if (k==BUTTON(ERASE)) return BUTTON(ERASE);
         if (k!=BUTTON(ENTER)) return 0;
-        const unsigned actions[]={ENTER,ERASE,P,SYMBOL,
-            m->song.mode?LISTEN:SPACE_OR_DOWN,TEMPO_DEC,TEMPO_INC,T_OR_U};
+        // Fixed menu (M9): each row keeps its destination in both modes;
+        // a row belonging to the other mode is inert here.
+        switch (item) {
+            case 2: return m->song.mode?0:BUTTON(ERASE);        // TONES
+            case 3: return m->song.mode?BUTTON(ERASE):0;        // SCENES
+            case 6: return m->song.mode?0:BUTTON(SPACE_OR_DOWN); // MOTION
+            case 7: return m->song.mode?BUTTON(LISTEN):0;       // ROW MUTE
+        }
+        const unsigned actions[]={ENTER,0,0,P,SYMBOL,0,0,TEMPO_DEC,TEMPO_INC,T_OR_U};
         return BUTTON(actions[item-1]);
     }
     if (k==BUTTON(HOME_KEY)) {
@@ -1876,7 +2165,7 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
         }
         if (m->motion_page) motion_key(m,BUTTON(BACK));
         m->scene_pick=m->tone_pick=m->route_page=m->bits=m->sound_page=0;
-        m->fx_page=m->studio=m->scenes.armed=0;
+        m->fx_page=m->studio=m->scenes.armed=m->wave_page=0;
         if (!m->playing) m->home=1;
         return 0;
     }
@@ -1890,8 +2179,6 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
     if (m->motion_page && k==BUTTON(B_OR_M)) return BUTTON(SPACE_OR_DOWN);
     if (m->scene_pick || m->tone_pick || m->route_page || m->motion_page) return k;
     if (m->column5 && m->playing && !m->studio) {
-        if (k==BUTTON(LEFT)) return BUTTON(TEMPO_DEC);
-        if (k==BUTTON(RIGHT)) return BUTTON(TEMPO_INC);
         if (k==BUTTON(UP) || k==BUTTON(SPACE_OR_DOWN)) {
             m->track=(m->track+(k==BUTTON(UP)?7:1))&7;
             return 0;
@@ -1905,13 +2192,13 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
         if (k==BUTTON(UP)) return BUTTON(TEMPO_INC);
         return k;
     }
-    if (!m->playing && k==BUTTON(KEY_S)) return BUTTON(ENTER);
+    if (!m->playing && !m->column5 && k==BUTTON(KEY_S)) return BUTTON(ENTER);
     if (!m->playing && k==BUTTON(TEMPO_DEC)) {
         m->bits=m->sound_page=0;
         return BUTTON(BACK);
     }
     if (!m->playing && k==BUTTON(BACK) && !m->bits && !m->sound_page)
-        return m->song.mode?BUTTON(SYMBOL):0;
+        return m->song.mode && !m->column5?BUTTON(SYMBOL):0;
     if (!m->playing && k==BUTTON(LISTEN) && (m->song.mode || (off && m->routing.route[m->track]!=EXTERNAL)))
         return BUTTON(P);
     if (m->song.mode) {

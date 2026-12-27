@@ -72,7 +72,7 @@ void sample_key(Machine *m,uint64_t k,int off) {
             s->open=0;
         } else {
             reset_audio(m);
-            m->audition=(Patch){TONES+i,1,0,0,0};
+            m->audition=(Patch){TONES+i,1,0,0,0,0,0};
             m->audition_note=1;
             m->audition_tick=0;
         }
