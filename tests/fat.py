@@ -108,10 +108,10 @@ int test(uint8_t *image) {
     }
     edit(&m,1<<RIGHT);
     edit(&m,1<<C);
-    current(&m)->live=(Patch){TONES+7,2,15,7,7};
+    current(&m)->live=(Patch){TONES+7,2,15,7,7,0,0};
     edit(&m,1<<Y);
-    current(&m)->stored[0]=(Patch){ACID,1,15,14,7};
-    edit(&m,1<<H);
+    current(&m)->stored[0]=(Patch){ACID,1,15,14,7,0,0};
+    m.bpm=125; // was edit(H) for tempo +5; tempo is a SHIFT macro now
     edit(&m,1u<<NEXT_TRACK);
     edit(&m,1u<<R);
     edit(&m,1u<<PREV_TRACK);
@@ -177,7 +177,7 @@ int test(uint8_t *image) {
     written=lib.test(buffer)
     if len(sys.argv)>1:
         assert disk[:written*512]==before[:written*512]
-        assert disk[(written+32)*512:]==before[(written+32)*512:]
+        assert disk[(written+48)*512:]==before[(written+48)*512:]
     lib.diagnostic_save.argtypes=[c.c_void_p,c.c_uint,c.c_uint]
     sys.path.insert(0,'tools')
     from perf import decode
@@ -199,9 +199,9 @@ int test(uint8_t *image) {
     run(['fsck.fat','-n',str(fs)],check=True)
     run(['mcopy','-i',str(fs),'::BINAR-Y.BIN',str(tmp/'saved')],check=True)
     data=(tmp/'saved').read_bytes()
-    assert data[16384:]==disk[written*512:written*512+16384]
-    assert data[:16384]==Path('build/BINAR-Y.BIN').read_bytes()[:16384]
-    for i in range(64):
+    assert data[24576:]==disk[written*512:written*512+24576]
+    assert data[:24576]==Path('build/BINAR-Y.BIN').read_bytes()[:24576]
+    for i in range(96):
         page=data[i*512:i*512+512]
         assert zlib.crc32(page[:-4])==int.from_bytes(page[-4:],'little')
-    print(f'FAT32 round trip OK, only the inactive 32 sectors written (LBA {written})')
+    print(f'FAT32 round trip OK, only the inactive 48 sectors written (LBA {written})')

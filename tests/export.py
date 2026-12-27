@@ -34,12 +34,12 @@ with TemporaryDirectory() as tmp:
         assert (not p.returncode)==ok,(p.stdout,p.stderr)
         if ok: return parse(out.read_bytes())
     def write():
-        for j in range(64):
+        for j in range(96):
             p=512*j
             struct.pack_into('<I',data,p+508,zlib.crc32(data[p:p+508]))
         src.write_bytes(data)
     data=bytearray(Path('build/BINAR-Y.BIN').read_bytes())
-    for p in (0,16384):
+    for p in (0,24576):
         data[p+20]=1
         data[p+4112]=85
         data[p+4128]=1
@@ -55,7 +55,7 @@ with TemporaryDirectory() as tmp:
     # Per-step offsets and swing are 9 SMF ticks per micro-unit. A tie
     # over a rest sustains, then a slide sends its destination pitch.
     plain=data[:]
-    for p in (0,16384):
+    for p in (0,24576):
         data[p+21]=2
         motion=p+4112
         data[motion+100:motion+103]=bytes([3,32|2,64|31])
@@ -66,7 +66,7 @@ with TemporaryDirectory() as tmp:
     # A 5-cell loop continues across the bar. The first cell plays a
     # triplet on even passes, with exactly one probability roll per group.
     data=plain[:]
-    for p in (0,16384):
+    for p in (0,24576):
         data[p+12304:p+12310]=bytes([5,0,2,0,6,2])
     write()
     run('--bars','0',ok=False)
@@ -91,7 +91,7 @@ with TemporaryDirectory() as tmp:
     result=run('--external-only')
     assert result==(3*7056,[(14112,'c07f'),(14112,'b04a00'),(14112,'903055'),(14512,'803000')]),result
     out.unlink()
-    data[16392]^=1
+    data[24584]^=1
     src.write_bytes(data)
     assert run()==result
     out.unlink()
@@ -99,6 +99,6 @@ with TemporaryDirectory() as tmp:
     src.write_bytes(data)
     run(ok=False)
     assert not out.exists()
-    src.write_bytes(data[:16384])
+    src.write_bytes(data[:24576])
     run(ok=False)
 print("SMF: internal/external, pitch, velocity, gate, scene mutes, length, CC/PC, recovery, no overwrite OK")

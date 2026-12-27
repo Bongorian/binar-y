@@ -66,11 +66,11 @@ int main(int argc,char **argv) {
     m.bpm=165; current(&m)->note[2]=9;
     allowed=library.index=7;
     save();
-    assert(writes==32 && library.message==LIB_SAVED);
+    assert(writes==48 && library.message==LIB_SAVED);
     m.bpm=145;
     scan_files(); library.index=7;
     assert(!strcmp(library.file[7].name,"VBMP"));
-    cut=64;
+    cut=96;
     save();
     assert(library.message==LIB_ERROR);
     scan_files();
@@ -85,7 +85,7 @@ int main(int argc,char **argv) {
     assert(!m.home && current(&m)->live.tone==KICK);
     scan_files(); key(RIGHT); allowed=8;
     save();
-    assert(library.message==LIB_SAVED && writes==65);
+    assert(library.message==LIB_SAVED && writes==97);
     scan_files(); key(RIGHT);
     assert(!strcmp(library.user[0].name,"VBMP"));
     current(&m)->live.tone=SYNC;
@@ -93,10 +93,10 @@ int main(int argc,char **argv) {
     assert(current(&m)->live.tone==KICK);
     scan_files(); key(RIGHT);
     library.action=LIB_WRITE; m.playing=1;
-    library_io(&m,1); assert(writes==65 && library.message==LIB_LOCKED);
+    library_io(&m,1); assert(writes==97 && library.message==LIB_LOCKED);
     m.playing=0; scan_files(); library.index=7;
     disk[512*book_lba[7][4]+53]^=1;
-    save(); assert(writes==65 && library.message==LIB_ERROR);
+    save(); assert(writes==97 && library.message==LIB_ERROR);
     for (unsigned i=0;i<PAGES;i++) assert(!memcmp(disk+512*address[i],&original[i/BANK_SIDE][i%BANK_SIDE],512));
     static WorkTransfer w;
     m.cursor=13; m.changed=1;
@@ -107,7 +107,7 @@ int main(int argc,char **argv) {
     mic_slots=0;source_pcm[1][542]=0;
     assert(resume_work(&copy,&w));
     assert(copy.changed && copy.cursor==13 && copy.bpm==m.bpm && copy.model==5);
-    assert(mic_slots==2 && source_pcm[1][542]==1637 && writes==65);
+    assert(mic_slots==2 && source_pcm[1][542]==1637 && writes==97);
     assert(!memcmp(m.bank,copy.bank,sizeof m.bank));
     w.bank[7].data[77]^=1;
     assert(!resume_work(&copy,&w) && copy.cursor==13);

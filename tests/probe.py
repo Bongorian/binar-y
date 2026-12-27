@@ -214,6 +214,12 @@ put(symbols['trace_ok'],1)
 import diagnose
 diagnose.packet=perf.packet
 assert diagnose.status(None)['phase']=='DONE'
+# The PERF payload download must also work in an AUTO (diagnostic)
+# session, not only in a PERF-page session: this is the session type
+# that failed with a broken pipe on real hardware.
+r=perf.decode(perf.download(None))
+assert r['state']=='ERROR' and r['fault']==7
+print('AUTO session PERF download OK')
 put(0x800440c0,0x820)
 assert request(192,0x56,0,64)[:4]==b"BPW1"
 assert request(192,0x56,0,64)[8:12]==bytes.fromhex("20080000")

@@ -13,7 +13,7 @@ class Card:
     def __init__(self,cpu):
         self.cpu=cpu
         self.writes=[]
-        self.allowed=range(FILE+32,FILE+64)
+        self.allowed=range(FILE+48,FILE+96)
         self.sectors={i:bytearray(512) for i in (0,BOOT,FAT,FAT+1024,ROOT,FILE,FILE+1)}
         for i in (0,BOOT):
             self.sectors[i][510:]=b'\x55\xaa'
@@ -22,10 +22,10 @@ class Card:
         struct.pack_into('<HBHB',b,11,512,8,32,2)
         struct.pack_into('<II4xI',b,32,1048576,1024,2)
         for i in (FAT,FAT+1024):
-            struct.pack_into('<9I',self.sectors[i],8,0xfffffff,4,5,6,7,8,9,10,0xfffffff)
-        struct.pack_into('<11sB14xHI',self.sectors[ROOT],0,b'BINAR-Y BIN',32,3,32768)
+            struct.pack_into('<13I',self.sectors[i],8,0xfffffff,4,5,6,7,8,9,10,11,12,13,14,0xfffffff)
+        struct.pack_into('<11sB14xHI',self.sectors[ROOT],0,b'BINAR-Y BIN',32,3,49152)
         template=Path('build/BINAR-Y.BIN').read_bytes()
-        for i in range(64):
+        for i in range(96):
             self.sectors[FILE+i]=bytearray(template[i*512:(i+1)*512])
         self.put(0,0x400000)
         self.put(0x80,0x2273)
@@ -82,14 +82,14 @@ class Card:
             self.advance()
 
     def check(self):
-        assert self.writes==list(range(FILE+63,FILE+31,-1))
-        data=self.sectors[FILE+32]
+        assert self.writes==list(range(FILE+95,FILE+47,-1))
+        data=self.sectors[FILE+48]
         assert zlib.crc32(data[:508])==int.from_bytes(data[508:],'little')
         assert list(data[368:374])==[2,1,4,255,4,253] and data[7]==16
-        motion=self.sectors[FILE+40]
-        assert motion[8]==14 and motion[16]==96 and motion[32]==65 and motion[64]==75
+        motion=self.sectors[FILE+56]
+        assert motion[8]==16 and motion[16]==96 and motion[32]==65 and motion[64]==75
         assert motion[16:138]==motion[138:260]
-        rhythm=self.sectors[FILE+56]
+        rhythm=self.sectors[FILE+72]
         assert rhythm[16:22]==bytes([13,13,0,0,0,1])
         assert rhythm[16:67]==rhythm[67:118]
         assert data[11]==129 and data[12]==1

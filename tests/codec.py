@@ -62,7 +62,9 @@ class Codec:
         uc.reg_write(UC_ARM_REG_PC,uc.reg_read(UC_ARM_REG_LR))
 
     def call(self,name,arg=0,arg1=0,keys=0,limit=2000000):
-        end=base+0x1ffff0
+        # The harness stack must sit where the real stack does: BSS grew
+        # past the old fixed top (FORMAT 15), so derive it from the ELF.
+        end=self.symbols['stack_top']
         uc=self.cpu
         uc.reg_write(UC_ARM_REG_R0,arg)
         uc.reg_write(UC_ARM_REG_R1,arg1)
@@ -305,7 +307,7 @@ def test_synth(symbols):
         h=c.cpu.hook_add(UC_HOOK_CODE,count)
         assert c.call('dma_service',machine)
         c.cpu.hook_del(h)
-        assert c.cpu.reg_read(UC_ARM_REG_SP)==base+0x1ffff0-16
+        assert c.cpu.reg_read(UC_ARM_REG_SP)==c.symbols['stack_top']-16
         used=len(bytes(c.cpu.mem_read(bottom,top-bottom)).lstrip(b'\xa5'))
         assert 0<used<top-bottom-1024
         high_water=max(high_water,used)

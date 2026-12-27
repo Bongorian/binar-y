@@ -247,7 +247,7 @@ static void audio(void) {
     for (unsigned i=0;i<PCM_POINTS;++i) pcm_data[0][i]=(int16_t)(i*23);
     for (unsigned t=0;t<TRACKS;++t) {
         Pattern *p=&m.bank[t][0];
-        p->live=(Patch){t==7?TONES:2*t,1,8,1,0};
+        p->live=(Patch){t==7?TONES:2*t,1,8,1,0,0,0};
         Motion *a=&p->motion;
         a->filter=1+t%3;
         a->heat=13;

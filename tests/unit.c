@@ -51,7 +51,7 @@ static void live_test(void) {
     edit(&m,1u<<V);
     assert(!stage_input(&m,pad_bits(mask)));
     assert(m.muted==5 && m.tracks[0].next && m.tracks[1].next);
-    assert(panel_key(&m,1ull<<RIGHT,0)==1ull<<TEMPO_INC);
+    assert(panel_key(&m,1ull<<RIGHT,0)==1ull<<RIGHT);
     const char *legends="ZXCVBNM-";
     for (unsigned i=0;i<8;i++) {
         assert(scene_label(&m,i)[0]==legends[i]);
@@ -69,7 +69,7 @@ static void live_test(void) {
     stage_input(&m,1ull<<FLIP);
     assert(m.scenes.pending==8);
     assert(stage_input(&m,panel_key(&m,1ull<<SPACE5,1))==1u<<V);
-    assert(!stage_input(&m,panel_key(&m,1ull<<TOOLS_KEY,1)) && m.fx_page);
+    assert(!stage_input(&m,panel_key(&m,1ull<<LIST_KEY,1)) && m.fx_page);
     assert(!stage_input(&m,1ull<<P) && m.fx.send[0]==5);
     assert(!stage_input(&m,1ull<<S_OR_O) && m.fx.send[0]==4);
     assert(stage_touch(&m,139,127,1) && m.fx.enabled==1);
@@ -182,7 +182,7 @@ static void test_synth(void) {
     for (int drive=0;drive<16;++drive)
     for (int crush=0;crush<=(int)max_crush(tone);++crush)
     for (int note=1;note<=12;++note) {
-        Patch p={tone,octave,drive,crush,0};
+        Patch p={tone,octave,drive,crush,0,0,0};
         int lo=0,hi=0;
         Voice v;
         voice_reset(&v);
@@ -201,6 +201,160 @@ static void test_synth(void) {
     printf("%u synth cases, peaks",cases);
     for (int i=0;i<MODELS;++i) if (!is_pcm(i)) printf(" %d",peaks[i]);
     puts(" OK");
+}
+
+// Characterization net for panel_key (M4): the SH5 remap layer is a long
+// stateful chain; these pin its current behaviour branch by branch so a
+// future table-driven rewrite has something to be proven against.
+static void test_motion_tabs(void) {
+    Machine m={0}; machine_init(&m);
+    m.model=5; m.column5=1;
+    stage_input(&m,1ull<<SPACE_OR_DOWN);
+    assert(m.motion_page && m.motion_tab==MOTION_MIDI);
+    stage_input(&m,1ull<<A); assert(m.motion_tab==MOTION_MOD);
+    stage_input(&m,1ull<<A); assert(m.motion_tab==MOTION_GROOVE);
+    stage_input(&m,1ull<<A); assert(m.motion_tab==MOTION_TRIG);
+    stage_input(&m,1ull<<A); assert(m.motion_tab==MOTION_MIDI);
+    stage_input(&m,1ull<<ERASE); assert(m.motion_tab==MOTION_TRIG);
+    stage_input(&m,1ull<<ERASE); assert(m.motion_tab==MOTION_GROOVE);
+    stage_input(&m,1ull<<A); assert(m.motion_tab==MOTION_TRIG);
+    puts("MOTION: A / ERASE walk all tabs forward and reverse OK");
+}
+
+static void test_panel_key(void) {
+    // machine_init sets only selected fields; the panel layer reads the
+    // whole state, so start from a zeroed machine like the firmware does.
+    Machine m={0}; machine_init(&m);
+    // SH4 (model != 5) is the identity map.
+    m.model=4;
+    assert(panel_key(&m,1ull<<E,0)==1ull<<E);
+    assert(panel_key(&m,1ull<<TEMPO_INC,0)==1ull<<TEMPO_INC);
+    m.model=5; m.column5=1;
+    // Fixed remaps.
+    assert(panel_key(&m,1ull<<TEMPO_INC,0)==1ull<<VOL_UP);
+    assert(panel_key(&m,1ull<<MINUS5,0)==1ull<<VOL_DOWN);
+    assert(!panel_key(&m,1ull<<UNUSED56,0));
+    // Column5 live (playing, no studio): L/R pass through as themselves
+    // (stage_input turns them into pad-row keys); TEMPO_DEC is the SONG
+    // origin and is consumed.
+    m.playing=1;
+    assert(panel_key(&m,1ull<<LEFT,0)==1ull<<LEFT);
+    assert(panel_key(&m,1ull<<RIGHT,0)==1ull<<RIGHT);
+    assert(!panel_key(&m,1ull<<TEMPO_DEC,0));
+    // EIWA is the VOICE origin: while playing it opens the studio VOICE.
+    assert(!panel_key(&m,1ull<<EIWA,0) && m.sound_page && m.studio);
+    m.playing=0;
+    m.sound_page=0; m.studio=0;
+    // EIWA stopped opens VOICE; SYMBOL stopped is LISTEN (ROW MUTE).
+    assert(!panel_key(&m,1ull<<EIWA,0) && m.sound_page);
+    m.sound_page=0;
+    assert(panel_key(&m,1ull<<SYMBOL,0)==1ull<<LISTEN);
+    // P / N have no column5 panel meaning.
+    assert(!panel_key(&m,1ull<<P,0));
+    assert(!panel_key(&m,1ull<<N,0));
+    // PREP: SPACE5 plays, ENTER writes C on a rest and D on a note,
+    // ERASE deletes, L/R step the cursor keys, FLIP leaves PREP.
+    m.studio=PREP;
+    assert(panel_key(&m,1ull<<SPACE5,0)==1ull<<V);
+    assert(panel_key(&m,1ull<<ENTER,0)==1ull<<C);
+    // PREP edits the opposite slot: its note decides C versus D.
+    m.bank[m.track][m.tracks[m.track].slot^1].note[m.cursor]=5;
+    assert(panel_key(&m,1ull<<ENTER,0)==1ull<<D);
+    assert(panel_key(&m,1ull<<ERASE,0)==1ull<<D);
+    assert(panel_key(&m,1ull<<LEFT,0)==1ull<<Z);
+    assert(panel_key(&m,1ull<<RIGHT,0)==1ull<<X);
+    assert(!panel_key(&m,1ull<<FLIP,0) && !m.studio);
+    // HOME fixed menu (M9): rows keep their destination; the other mode's
+    // rows are inert. Navigation wraps over 10 items.
+    m.home=1; assert(!panel_key(&m,1ull<<UP,0) && m.home==10);
+    assert(panel_key(&m,1ull<<ENTER,0)==1ull<<T_OR_U && !m.home);
+    m.home=2; assert(panel_key(&m,1ull<<ENTER,0)==1ull<<ERASE);       // TONES, grid
+    m.home=3; assert(!panel_key(&m,1ull<<ENTER,0));                    // SCENES inert in grid
+    m.home=6; assert(panel_key(&m,1ull<<ENTER,0)==1ull<<SPACE_OR_DOWN); // MOTION, grid
+    m.home=7; assert(!panel_key(&m,1ull<<ENTER,0));                    // ROW MUTE inert in grid
+    m.song.mode=1;
+    m.home=2; assert(!panel_key(&m,1ull<<ENTER,0));                    // TONES inert in song
+    m.home=3; assert(panel_key(&m,1ull<<ENTER,0)==1ull<<ERASE);       // SCENES, song
+    m.home=7; assert(panel_key(&m,1ull<<ENTER,0)==1ull<<LISTEN);      // ROW MUTE, song
+    m.song.mode=0;
+    puts("PANEL: SH4 identity, fixed remaps, live tempo keys, PREP keys OK");
+}
+
+static void test_decay_color(void) {
+    // DECAY 15 must gut the tail of the gate while DECAY 0 sustains it;
+    // the attack (first samples) stays comparable.
+    for (int pass=0;pass<2;++pass) {
+        Voice v; voice_reset(&v);
+        Patch p={RASP,1,6,0,0,pass?15:0,0};
+        long head=0,tail=0;
+        for (unsigned tick=0;tick<600000;tick+=240) {
+            int s=synth(&v,&p,5,tick);
+            if (tick<60000) head+=s<0?-s:s;
+            if (tick>=540000) tail+=s<0?-s:s;
+        }
+        if (!pass) assert(tail>head/4);
+        else assert(tail<head/16);
+    }
+    // COLOR reaches the ACID filter: same patch, different colour,
+    // audibly different render.
+    long a=0,b=0;
+    for (int pass=0;pass<2;++pass) {
+        Voice v; voice_reset(&v);
+        Patch p={ACID,1,8,0,0,0,pass?15:0};
+        long sum=0;
+        for (unsigned tick=0;tick<120000;tick+=240) {
+            int s=synth(&v,&p,5,tick);
+            sum+=s<0?-(long)s*s:s*s;
+        }
+        if (!pass) a=sum; else b=sum;
+    }
+    assert(a && b && (a>b?a-b:b-a)*4>(a>b?a:b));
+    puts("DECAY gate-relative fall and COLOR voicing OK");
+}
+
+static void test_wave_model(void) {
+    Machine m={0};
+    machine_init(&m);
+    // The factory bank is present and the sine peaks at full scale.
+    assert(m.waves[0][8]==127 && m.waves[0][24]==-127);
+    // A square table renders a square: both polarities appear with
+    // comparable energy over a few cycles (attack ramp excluded).
+    Voice v; voice_reset(&v);
+    Patch p={WTAB,2,0,0,0,0,2}; // color 2 = square wave
+    v.wave=m.waves[p.color];
+    long pos=0,neg=0;
+    for (unsigned tick=0;tick<300000;tick+=240) {
+        int s=synth(&v,&p,9,tick);
+        if (tick<20000) continue;
+        if (s>0) pos+=s; else neg-=s;
+    }
+    assert(pos>100000 && neg>100000 && pos<neg*3 && neg<pos*3);
+    // A silent table renders silence (drive 0, no saturation lift).
+    static const int8_t zero[WAVE_POINTS]={0};
+    voice_reset(&v); v.wave=zero;
+    Patch q={WTAB,1,0,0,0,0,0};
+    long sum=0;
+    for (unsigned tick=0;tick<60000;tick+=240) sum+=synth(&v,&q,5,tick);
+    assert(sum==0);
+    puts("WAVE: factory bank, table playback and silent table OK");
+}
+
+static void test_drive(void) {
+    // DRIVE reaches every synthesized model through the shared saturation
+    // stage: renders at drive 0 and drive 15 must differ somewhere, for
+    // every non-PCM model. (Per-model DRIVE terms were tried and reverted:
+    // the stored values in factory content were voiced against the shared
+    // stage alone, so a second DRIVE role re-voices shipped content.)
+    for (int tone=0;tone<MODELS;++tone) if (!is_pcm(tone)) {
+        int differ=0;
+        Voice v; voice_reset(&v);
+        Voice w; voice_reset(&w);
+        Patch p={tone,1,0,0,0,0,0},q={tone,1,15,0,0,0,0};
+        for (unsigned t=0;t<600000 && !differ;t+=300)
+            differ=synth(&v,&p,5,t)!=synth(&w,&q,5,t);
+        assert(differ);
+    }
+    puts("DRIVE reaches every model via the shared saturation stage OK");
 }
 
 static void test_patterns(void) {
@@ -497,7 +651,7 @@ static void test_midi_out(void) {
         Pattern *p=current(&m);
         p->note[0]=12;
         p->locks=1;
-        p->stored[0]=(Patch){RASP,2,0,0,1};
+        p->stored[0]=(Patch){RASP,2,0,0,1,0,0};
         m.tracks[0].level=9;
         edit(&m,1u<<LISTEN);
         assert(!m.playing && !m.audition_note && pop(&m)==0x60479f09u);
@@ -902,7 +1056,7 @@ static void test_binary(void) {
         for (unsigned gate=1;gate<=8;++gate) {
             Voice v;
             voice_reset(&v);
-            Patch p={tone,2,15,15,gate%8};
+            Patch p={tone,2,15,15,gate%8,0,0};
             for (unsigned tick=0;tick<600000;tick+=120) {
                 int sample=synth(&v,&p,12,tick);
                 if (tick>=gate*75000) assert(!sample);
@@ -1200,7 +1354,7 @@ static void test_stage(void) {
         for (int i=0;i<8;++i) assert(m.tracks[i].slot==(i==1 || i==7));
         assert(m.track==3 && !m.muted && !m.changed && !m.history);
         assert(stage_input(&m,1u<<LEFT)==1u<<Q && stage_input(&m,1u<<RIGHT)==1u<<W);
-        assert(stage_input(&m,1ull<<TEMPO_INC)==1u<<H && stage_input(&m,1ull<<TEMPO_DEC)==1u<<G);
+        assert(!stage_input(&m,1ull<<TEMPO_INC) && !stage_input(&m,1ull<<TEMPO_DEC));
         press(BACK);
         assert(stage_input(&m,1u<<Q)==1u<<Q && stage_input(&m,1u<<A)==1u<<A);
         press(V);
@@ -1237,7 +1391,7 @@ static void test_pcm(void) {
     machine_init(&m);
     Voice v;
     voice_reset(&v);
-    Patch p={TONES,0,0,0,0};
+    Patch p={TONES,0,0,0,0,0,0};
     assert(!synth(&v,&p,1,0));
     pcm_length[0]=PCM_POINTS;
     // Signed data probes, including interpolation across full scale.
@@ -1290,7 +1444,7 @@ static void test_fx(void) {
     memset(pcm_data[0],0,sizeof pcm_data[0]);
     pcm_data[0][0]=16384;
     current(&m)->note[0]=1;
-    current(&m)->live=(Patch){TONES,1,0,0,0};
+    current(&m)->live=(Patch){TONES,1,0,0,0,0,0};
     m.fx.enabled=1;
     m.fx.send[0]=8;
     uint32_t buf[128];
@@ -1489,7 +1643,7 @@ static void test_links(void) {
     machine_init(&m);
     m.routing.route[0]=LAYER;
     Pattern *p=current(&m);
-    p->live=(Patch){SUB,1,3,0,1};
+    p->live=(Patch){SUB,1,3,0,1,0,0};
     p->note[0]=1;
     p->note[2]=12;
     p->motion.lane[0][0]=40;
@@ -1520,7 +1674,7 @@ static void test_links(void) {
     edit(&m,1u<<V);
     // A tied PCM advances through a rest. Slide changes speed, not position.
     pcm_length[0]=PCM_POINTS;
-    p->live=(Patch){TONES,1,0,0,1};
+    p->live=(Patch){TONES,1,0,0,1,0,0};
     edit(&m,1u<<V);
     while (m.step==0) frame(&m);
     unsigned pos=m.voice[0].pos;
@@ -1559,7 +1713,7 @@ static void test_modulation(void) {
     m.fx=(Effects){2,7,5,4,0,255,{8,8,8,8,8,8,8,8}};
     for (unsigned t=0;t<TRACKS;++t) {
         Pattern *p=&m.bank[t][0];
-        p->live=(Patch){2*t,1,15,3,0};
+        p->live=(Patch){2*t,1,15,3,0,0,0};
         p->motion=(Motion){.filter=1+t%3,.wave=t%4,.rate=t%7,.heat=15,.swing=16,.glide=7};
         for (unsigned j=0;j<16;++j) {
             p->note[j]=1+(j%12);
@@ -1592,8 +1746,12 @@ static void test_browser(void) {
     m.ports=MIDI_TX;
     m.routing.route[0]=EXTERNAL;
     Pattern original=*p;
-    assert(!stage_input(&m,panel_key(&m,1ull<<LIST_KEY,0)));
-    assert(m.tone_pick==1 && m.tone_choice==RASP);
+    // The Ichiran origin key now goes to LIVE/FX. The tone picker is the
+    // VOICE family's front door: Eiwa opens VOICE, Eiwa again the picker.
+    assert(!panel_key(&m,1ull<<LIST_KEY,0) && m.fx_page);
+    m.fx_page=0;
+    assert(!panel_key(&m,1ull<<EIWA,0) && m.sound_page && !m.tone_pick);
+    assert(!panel_key(&m,1ull<<EIWA,0) && m.tone_pick==1 && m.tone_choice==RASP);
     assert(!stage_input(&m,1ull<<RIGHT) && m.tone_choice==KICK);
     assert(!stage_input(&m,1ull<<UP) && m.tone_choice==ZAP);
     assert(!stage_input(&m,1ull<<SPACE_OR_DOWN) && m.tone_choice==KICK);
@@ -1621,12 +1779,9 @@ static void test_browser(void) {
 static void workshop(void) {
     Machine m={.model=5,.column5=1};
     machine_init(&m);
-    for (int i=0;i<3;i++) {
-        assert(route_hit(ROUTE_X+i*ROUTE_W+40,32)==TAP_HP+i);
-        assert(!route_hit(ROUTE_X+i*ROUTE_W+81,32));
-    }
-    assert(!route_hit(ROUTE_X,62) && !route_hit(ROUTE_X-1,32));
-    m.home=3;
+    assert(header_out_hit(760,32)==TAP_OUT);
+    assert(!header_out_hit(699,32) && !header_out_hit(760,62));
+    m.home=4; // OUTPUT in the fixed 10-item menu
     assert(panel_key(&m,1ull<<ENTER,1)==1ull<<P);
     edit(&m,1u<<V);
     assert(!panel_key(&m,1ull<<L,1) && m.studio==PREP);
@@ -1663,12 +1818,347 @@ static void workshop(void) {
     puts("PREP, cue, speaker choice, sampler cancel, arm and draw OK");
 }
 
+static void test_voice(void) {
+    Machine m={0};
+    machine_init(&m);
+    unsigned bpm=m.bpm;
+    edit(&m,1<<SHIFT);
+    assert(m.sound_page);
+    // G/H are the coarse keys on VOICE: +-4, clamped at the range ends,
+    // and the tempo must not move while the sound page is open.
+    m.field=DRIVE;
+    assert(current(&m)->live.drive==6);
+    edit(&m,1<<H);
+    assert(current(&m)->live.drive==10);
+    edit(&m,1<<H);
+    edit(&m,1<<H);
+    assert(current(&m)->live.drive==15);
+    edit(&m,1<<G);
+    assert(current(&m)->live.drive==11);
+    m.field=GATE;
+    edit(&m,1<<G);
+    assert(current(&m)->live.gate==4);
+    edit(&m,1<<H);
+    assert(!current(&m)->live.gate);
+    m.field=OCTAVE;
+    edit(&m,1<<H);
+    assert(current(&m)->live.octave==2);
+    m.field=MODEL;
+    edit(&m,1<<H);
+    assert(current(&m)->live.tone==SUB);
+    edit(&m,1<<G);
+    assert(current(&m)->live.tone==RASP);
+    m.field=LEVEL;
+    edit(&m,1<<H);
+    assert(m.tracks[0].level==16);
+    edit(&m,1<<G);
+    assert(m.tracks[0].level==12);
+    // A coarse step from the middle lands on the end, not past it.
+    m.tracks[0].level=14;
+    edit(&m,1<<H);
+    assert(m.tracks[0].level==16);
+    // GATE clamps onto its floor of 1 unit instead of refusing the step.
+    m.field=GATE;
+    current(&m)->live.gate=2;
+    edit(&m,1<<G);
+    assert(current(&m)->live.gate==1);
+    edit(&m,1<<G);
+    assert(current(&m)->live.gate==1);
+    assert(m.bpm==bpm);
+    // CUT / RES edit the pattern filter in place, MOTION / MOD semantics:
+    // unset inherits the default, the first touch enables the filter (LP),
+    // and G/H move by 8 as on the MOD page.
+    m.field=VCUT;
+    assert(!current(&m)->motion.filter);
+    assert(mod_value(&current(&m)->motion,0,0)==80);
+    edit(&m,1<<R);
+    assert(mod_value(&current(&m)->motion,0,0)==81);
+    assert(current(&m)->motion.filter==1);
+    edit(&m,1<<H);
+    assert(mod_value(&current(&m)->motion,0,0)==89);
+    edit(&m,1<<G);
+    assert(mod_value(&current(&m)->motion,0,0)==81);
+    m.field=VRES;
+    edit(&m,1<<R);
+    assert(mod_value(&current(&m)->motion,1,0)==33);
+    // I on a filter field fills every step with the current step's stored
+    // byte (MOTION semantics), and does not cycle the octave.
+    m.field=VCUT;
+    unsigned octave=current(&m)->live.octave;
+    edit(&m,1<<I);
+    for (unsigned i=0;i<16;++i) assert(mod_value(&current(&m)->motion,0,i)==81);
+    assert(current(&m)->live.octave==octave);
+    // DECAY / COLOR are plain patch fields: E/R step, G/H coarse, clamped.
+    m.field=VDECAY;
+    edit(&m,1<<R); assert(current(&m)->live.decay==1);
+    edit(&m,1<<H); assert(current(&m)->live.decay==5);
+    edit(&m,1<<H); edit(&m,1<<H); edit(&m,1<<H);
+    assert(current(&m)->live.decay==15);
+    edit(&m,1<<G); assert(current(&m)->live.decay==11);
+    m.field=VCOLOR;
+    edit(&m,1<<H); assert(current(&m)->live.color==4);
+    edit(&m,1<<G); assert(current(&m)->live.color==0);
+    // TYPE edits the pattern filter in place (L2): R steps, G/H clamp.
+    m.field=VTYPE;
+    assert(current(&m)->motion.filter==1); // LP from the CUT edit above
+    edit(&m,1<<R); assert(current(&m)->motion.filter==2);
+    edit(&m,1<<H); assert(current(&m)->motion.filter==3);
+    edit(&m,1<<G); assert(current(&m)->motion.filter==0);
+    edit(&m,1<<R); assert(current(&m)->motion.filter==1);
+    // Leaving VOICE for MOTION lands on the MOD (filter) tab.
+    assert(!stage_input(&m,1ull<<SPACE_OR_DOWN));
+    assert(m.motion_page && m.motion_tab==MOTION_MOD && !m.sound_page);
+    puts("VOICE: G/H coarse +-4 clamped, tempo held, SPACE opens MOD OK");
+}
+
+static void test_voice_crush_cap(void) {
+    Machine m={0};
+    machine_init(&m);
+    edit(&m,1<<SHIFT);
+    assert(m.sound_page);
+    // EXTRA tones cap CRUSH at 3: coarse steps stop there, never reach 15.
+    current(&m)->live.tone=PING;
+    current(&m)->live.crush=0;
+    m.field=CRUSH;
+    for (int i=0;i<4;++i) edit(&m,1<<H);
+    assert(current(&m)->live.crush==3);
+    // A stale crush above the cap (tone changed after the value was set)
+    // is frozen, as before: neither direction moves it.
+    current(&m)->live.crush=15;
+    edit(&m,1<<G);
+    assert(current(&m)->live.crush==15);
+    edit(&m,1<<H);
+    assert(current(&m)->live.crush==15);
+    puts("VOICE: CRUSH per-tone cap and stale-value freeze OK");
+}
+
+static void test_voice_studio_live(void) {
+    Machine m={0};
+    machine_init(&m);
+    unsigned bpm=m.bpm;
+    m.playing=1;
+    m.studio=1;
+    m.sound_page=1;
+    m.field=DRIVE;
+    current(&m)->live.drive=6;
+    // In studio the VOICE grammar holds during playback: G/H edit the
+    // field and the tempo stays put.
+    edit(&m,1<<H);
+    assert(current(&m)->live.drive==10 && m.bpm==bpm);
+    // Leaving studio, G/H are inert: tempo lives only on the SHIFT macro.
+    m.studio=0;
+    edit(&m,1<<H);
+    assert(m.bpm==bpm && current(&m)->live.drive==10);
+    m.model=5; m.column5=1;
+    assert(!panel_key(&m,(1ull<<SHIFT)|(1ull<<H),0) && m.bpm==bpm+5);
+    assert(!panel_key(&m,(1ull<<SHIFT)|(1ull<<UP),0) && m.bpm==bpm+6);
+    assert(!panel_key(&m,(1ull<<SHIFT)|(1ull<<SPACE_OR_DOWN),0) && m.bpm==bpm+5);
+    assert(!panel_key(&m,(1ull<<SHIFT)|(1ull<<G),0) && m.bpm==bpm);
+    puts("VOICE: studio live G/H edit, tempo only on SHIFT macro OK");
+}
+
+static void test_motion_tab_kept(void) {
+    Machine m={0};
+    machine_init(&m);
+    // The MOD landing applies only when arriving from VOICE. From GRID
+    // the remembered tab is kept.
+    m.motion_tab=MOTION_MIDI;
+    assert(!stage_input(&m,1ull<<SPACE_OR_DOWN));
+    assert(m.motion_page && m.motion_tab==MOTION_MIDI);
+    puts("MOTION: tab kept from GRID, MOD landing only from VOICE OK");
+}
+
+static void test_panel_voice_gh(void) {
+    // The SH5 panel remap must not eat the coarse keys on the sound page.
+    Machine m5={.model=5,.column5=1,.sound_page=1};
+    machine_init(&m5);
+    m5.sound_page=1;
+    assert(panel_key(&m5,1ull<<G,0)==1ull<<G);
+    assert(panel_key(&m5,1ull<<H,0)==1ull<<H);
+    Machine m4={.model=4,.sound_page=1};
+    machine_init(&m4);
+    m4.sound_page=1;
+    assert(panel_key(&m4,1ull<<G,0)==1ull<<G);
+    assert(panel_key(&m4,1ull<<H,0)==1ull<<H);
+    puts("PANEL: G/H pass through on SH4 and SH5 sound pages OK");
+}
+
+static void test_route_coarse(void) {
+    Machine m={0};
+    machine_init(&m);
+    // TEMPO_DEC opens the route page while stopped.
+    assert(!stage_input(&m,1ull<<TEMPO_DEC) && m.route_page);
+    m.routing.channel[0]=0;
+    assert(!stage_input(&m,1ull<<H));
+    assert(m.routing.channel[0]==4);
+    assert(!stage_input(&m,1ull<<H));
+    assert(m.routing.channel[0]==8);
+    assert(!stage_input(&m,1ull<<G));
+    assert(m.routing.channel[0]==4);
+    // Wrapping matches L/R: 14 + 4 wraps to 2, and L/R still step by 1.
+    m.routing.channel[0]=14;
+    assert(!stage_input(&m,1ull<<H));
+    assert(m.routing.channel[0]==2);
+    assert(!stage_input(&m,1ull<<RIGHT));
+    assert(m.routing.channel[0]==3);
+    assert(!stage_input(&m,1ull<<BACK) && !m.route_page);
+    puts("ROUTE: G/H channel +-4 wrapping, L/R +-1 OK");
+}
+
+static void test_song_coarse(void) {
+    Machine m={0};
+    machine_init(&m);
+    edit(&m,1<<SYMBOL);
+    assert(m.song.mode);
+    edit(&m,1<<C);
+    assert(m.song.length==1 && m.song.row[0].bars==1);
+    unsigned bpm=m.bpm;
+    edit(&m,1<<H);
+    assert(m.song.row[0].bars==5 && m.bpm==bpm);
+    edit(&m,1<<H);
+    edit(&m,1<<H);
+    edit(&m,1<<H);
+    assert(m.song.row[0].bars==16);
+    edit(&m,1<<G);
+    assert(m.song.row[0].bars==12);
+    edit(&m,1<<V);
+    assert(m.playing);
+    edit(&m,1<<H);
+    assert(m.bpm==bpm && m.song.row[0].bars==12);
+    edit(&m,1<<V);
+    assert(!m.playing);
+    puts("SONG: G/H coarse bars while editing, inert while playing OK");
+}
+
+static void test_macro_chord(void) {
+    // The predicate main.c applies to the HELD mask: exact SHIFT chords
+    // only. (The edge mask can never hold both bits of a natural chord
+    // press — SHIFT edges first — which is why the held mask is tested.)
+    assert(macro_chord((1ull<<SHIFT)|(1ull<<UP)));
+    assert(macro_chord((1ull<<SHIFT)|(1ull<<SPACE_OR_DOWN)));
+    assert(macro_chord((1ull<<SHIFT)|(1ull<<G)));
+    assert(macro_chord((1ull<<SHIFT)|(1ull<<H)));
+    assert(macro_chord((1ull<<SHIFT)|(1ull<<BACK)));
+    assert(!macro_chord(1ull<<UP));
+    assert(!macro_chord(1ull<<SHIFT));
+    assert(!macro_chord((1ull<<SHIFT)|(1ull<<UP)|(1ull<<G)));
+    assert(!macro_chord((1ull<<SHIFT)|(1ull<<E)));
+    puts("MACRO: held-mask SHIFT chord predicate OK");
+}
+
+static void test_origins(void) {
+    Machine m={0};
+    machine_init(&m);
+    m.model=5; m.column5=1;
+    m.song.length=2;
+    // From a messy state, each top-row key lands on its family root.
+    m.motion_page=1; m.motion_tab=3;
+    assert(!panel_key(&m,1ull<<NEXT_TRACK,0) && !m.motion_page && !m.song.mode);
+    assert(!panel_key(&m,1ull<<EIWA,0) && m.sound_page);
+    assert(!panel_key(&m,1ull<<MUTE_TRACK,0) && m.motion_page && !m.motion_tab && !m.sound_page);
+    assert(!panel_key(&m,1ull<<TEMPO_DEC,0) && m.song.mode && !m.motion_page);
+    assert(!panel_key(&m,1ull<<TOOLS_KEY,0) && m.flow.page==PARTS_VIEW);
+    assert(!panel_key(&m,1ull<<PREV_TRACK,0) && library.page && m.home && !m.flow.page);
+    // With the output live the library opens locked, like the HOME menu.
+    assert(library.message==LIB_LOCKED);
+    library=(Library){0}; m.home=0;
+    // With the output off it opens with a fresh scan, like the HOME menu.
+    assert(!panel_key(&m,1ull<<PREV_TRACK,1) && library.page==FILES_VIEW &&
+        library.action==LIB_SCAN && m.home);
+    library=(Library){0}; m.home=0;
+    // Kokugo at the GRID root steps the edit track instead of jumping.
+    m.song.mode=0;
+    assert(panel_key(&m,1ull<<NEXT_TRACK,0)==1ull<<NEXT_TRACK);
+    edit(&m,stage_input(&m,1ull<<NEXT_TRACK));
+    assert(m.track==1);
+    // FX origin works stopped, and BACK leaves the stopped FX editor.
+    assert(!panel_key(&m,1ull<<LIST_KEY,0) && m.fx_page);
+    assert(!stage_input(&m,1ull<<BACK) && !m.fx_page);
+    // Live: the FX key cycles FX -> pad pages -> live root.
+    m.playing=1;
+    assert(!panel_key(&m,1ull<<LIST_KEY,0) && m.fx_page);
+    assert(panel_key(&m,1ull<<LIST_KEY,0)==1ull<<MUTE_TRACK && !m.fx_page);
+    m.play.page=1;
+    assert(!panel_key(&m,1ull<<LIST_KEY,0) && !m.play.page && !m.fx_page);
+    // GRID origin during song playback enters the song studio.
+    m.song.mode=1;
+    assert(!panel_key(&m,1ull<<NEXT_TRACK,0) && m.studio && !m.sound_page);
+    puts("ORIGINS: seven top-row families, FX cycle, song studio OK");
+}
+
+static void test_wave_editor(void) {
+    Machine m={0};
+    machine_init(&m);
+    m.model=5; m.column5=1;
+    m.bank[0][0].live.tone=WTAB;
+    m.bank[0][0].live.color=3;
+    m.sound_page=1;
+    edit(&m,1u<<ENTER);
+    assert(m.wave_page && m.wave_no==3 && !m.wave_pos);
+    // Cursor walks with wrap; values edit with fine and coarse steps.
+    assert(!stage_input(&m,1ull<<X) && m.wave_pos==1);
+    int8_t before=m.waves[3][1];
+    assert(!stage_input(&m,1ull<<R) && m.waves[3][1]==before+1);
+    assert(!stage_input(&m,1ull<<E) && m.waves[3][1]==before);
+    m.waves[3][1]=120;
+    assert(!stage_input(&m,1ull<<H) && m.waves[3][1]==127);
+    assert(!stage_input(&m,1ull<<G) && m.waves[3][1]==111);
+    // Touch paints a point: column 5, value +50.
+    assert(stage_touch(&m,44+24*5+6,218-50,1) && m.wave_pos==5 && m.waves[3][5]==50);
+    // I fills the next factory shape; ERASE zeroes; U/D switch the slot.
+    m.waves[3][0]=1;
+    assert(!stage_input(&m,1ull<<I) && m.waves[3][8]==127); // sine
+    assert(!stage_input(&m,1ull<<ERASE) && !m.waves[3][8]);
+    assert(!stage_input(&m,1ull<<SPACE_OR_DOWN) && m.wave_no==4);
+    assert(!stage_input(&m,1ull<<UP) && m.wave_no==3);
+    assert(!stage_input(&m,1ull<<BACK) && !m.wave_page);
+    // COLOR on a WAVE patch is the wave selector and clamps to the bank.
+    m.sound_page=1; m.field=VCOLOR;
+    m.bank[0][0].live.color=7;
+    edit(&m,1u<<R);
+    assert(m.bank[0][0].live.color==7);
+    edit(&m,1u<<E);
+    assert(m.bank[0][0].live.color==6);
+    puts("WAVE EDITOR: entry, cursor, value, shape, slot and touch OK");
+}
+
+static void test_song_studio(void) {
+    Machine m={0};
+    machine_init(&m);
+    m.model=5; m.column5=1;
+    edit(&m,1<<SYMBOL);
+    assert(m.song.mode);
+    edit(&m,1<<C);
+    m.playing=1;
+    // SHIFT enters the studio over the playing song, as in pattern mode.
+    edit(&m,stage_input(&m,1ull<<SHIFT));
+    assert(m.studio && m.sound_page);
+    // VOICE edits reach the sounding pattern, not the song.
+    m.field=DRIVE;
+    unsigned before=patch_at(current(&m),m.cursor)->drive;
+    edit(&m,1u<<R);
+    assert(patch_at(current(&m),m.cursor)->drive==before+1);
+    assert(m.song.row[0].bars==1);
+    // SHIFT again drops to the GRID inside the studio; SPACE opens MOTION.
+    edit(&m,stage_input(&m,1ull<<SHIFT));
+    assert(m.studio && !m.sound_page);
+    assert(!stage_input(&m,1ull<<SPACE_OR_DOWN) && m.motion_page);
+    // BACK leaves MOTION and the studio: back at the song.
+    assert(!stage_input(&m,1ull<<BACK) && !m.motion_page && !m.studio);
+    // HOME is the other way back.
+    edit(&m,stage_input(&m,1ull<<SHIFT));
+    assert(m.studio && m.sound_page);
+    assert(!panel_key(&m,1ull<<HOME_KEY,0) && !m.studio && !m.sound_page);
+    puts("SONG LIVE: SHIFT studio, VOICE/GRID/MOTION reach, HOME return OK");
+}
+
 int main(int argc,char **argv) {
     workshop();
     Machine touch={.model=5,.column5=1};
     machine_init(&touch);
     touch.tone_pick=2;
-    assert(stage_touch(&touch,470,377,1)==2 && touch.tone_choice==PING);
+    assert(stage_touch(&touch,470,350,1)==2 && touch.tone_choice==PING);
+    assert(stage_touch(&touch,100,395,1)==2 && touch.tone_choice==WTAB);
     touch.tone_pick=0;
     touch.playing=touch.song.mode=touch.song.length=touch.song.loop=1; touch.song.row[0].bars=4;
     assert(stage_touch(&touch,60,300,1) && touch.muted==255);
@@ -1718,7 +2208,23 @@ int main(int argc,char **argv) {
     test_song();
     test_patterns();
     test_patches();
+    test_voice();
+    test_voice_crush_cap();
+    test_voice_studio_live();
+    test_motion_tab_kept();
+    test_panel_voice_gh();
+    test_route_coarse();
+    test_song_coarse();
+    test_song_studio();
+    test_wave_editor();
+    test_macro_chord();
+    test_origins();
     test_synth();
+    test_drive();
+    test_decay_color();
+    test_wave_model();
+    test_panel_key();
+    test_motion_tabs();
     static uint8_t data[1024*1024];
     for (int i=1;i<argc;++i) {
         FILE *f=fopen(argv[i],"rb");
@@ -1766,9 +2272,10 @@ int main(int argc,char **argv) {
     edit(&m,1<<D);
     edit(&m,1<<V);
     assert(!m.playing && !current(&m)->note[0] && frame(&m)==0);
-    for(int i=0;i<40;++i) edit(&m,1<<G);
+    m.model=5; m.column5=1;
+    for(int i=0;i<40;++i) panel_key(&m,(1ull<<SHIFT)|(1ull<<G),0);
     assert(m.bpm==50);
-    for(int i=0;i<40;++i) edit(&m,1<<H);
+    for(int i=0;i<40;++i) panel_key(&m,(1ull<<SHIFT)|(1ull<<H),0);
     assert(m.bpm==200);
     puts("keys, rests, pitch, step timing and bounds OK");
 }

@@ -12,7 +12,7 @@ static void probe(int mod,int16_t *out) {
     Machine m={0};
     machine_init(&m);
     Pattern *p=current(&m);
-    p->live=(Patch){FOLD,0,9,1,0};
+    p->live=(Patch){FOLD,0,9,1,0,0,0};
     p->note[0]=1;
     p->motion=(Motion){.filter=mod,.heat=8,.rate=3};
     for (int i=0;i<16;++i) {

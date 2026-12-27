@@ -56,7 +56,7 @@ static void front_panel(void) {
     assert(panel_key(&m,K(ENTER),1)==K(ENTER) && !m.home);
     panel_key(&m,K(HOME_KEY),1);
     panel_key(&m,K(UP),1);
-    assert(m.home==8 && panel_key(&m,K(ENTER),1)==K(T_OR_U));
+    assert(m.home==10 && panel_key(&m,K(ENTER),1)==K(T_OR_U));
     assert(panel_key(&m,K(LISTEN),1)==K(P));
     assert(panel_key(&m,K(LISTEN),0)==K(LISTEN));
     assert(panel_key(&m,K(TEMPO_INC),0)==K(VOL_UP));
@@ -95,15 +95,15 @@ static void front_panel(void) {
 int main(void) {
     Machine spk={.model=5,.column5=1};
     ry=239*16; touch.down=0;
-    for (int i=0;i<3;i++) {
-        rx=(188+25*i)*16;
-        assert(sample(&spk,1)==TAP_HP+i);
-        rx=238*16;
-        assert(!sample(&spk,1));
+    // The header output cluster is one tap target on every screen.
+    for (int i=0;i<2;i++) {
+        rx=(213+25*i)*16;
+        assert(sample(&spk,1)==TAP_OUT);
         sample(&spk,0);
     }
-    rx=142*16; assert(sample(&spk,1)<TAP_HP); sample(&spk,0);
-    rx=238*16; spk.playing=1;assert(sample(&spk,1)<TAP_HP);sample(&spk,0);
+    rx=188*16; assert(sample(&spk,1)!=TAP_OUT); sample(&spk,0);
+    rx=142*16; assert(sample(&spk,1)!=TAP_OUT); sample(&spk,0);
+    rx=238*16; spk.playing=1;assert(sample(&spk,1)==TAP_OUT);sample(&spk,0);
     memset(&touch,0,sizeof touch);
     front_panel();
     // A brief open circuit during an XY gesture must not start a second drag.

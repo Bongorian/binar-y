@@ -90,7 +90,7 @@ static void test_midi_scene_display(void) {
 }
 
 static void test_motion_display(void) {
-    Machine m={.model=5,.track=4,.ports=3,.midi=MIDI_LINK,.motion_page=1,.lane=AUTO_A};
+    Machine m={.model=5,.column5=1,.track=4,.ports=3,.midi=MIDI_LINK,.motion_page=1,.lane=AUTO_A};
     machine_init(&m);
     m.routing.route[4]=EXTERNAL;
     m.routing.channel[4]=9;
@@ -277,9 +277,12 @@ int main(void) {
         a.flow.page=TAKE_VIEW; a.flow.count=6;
         for (int i=0;i<6;i++) { a.flow.run[i].scene=i+1; a.flow.run[i].bars=2<<(i%4); }
         ui_draw(&a,OFF,8,0); save("build/take.rgb565");
+        a.flow.confirm=1;
+        ui_draw(&a,OFF,8,0); check_refresh(&a,OFF,8); save("build/take-confirm.rgb565");
+        a.flow.confirm=0;
     }
     m.model=5; m.column5=1;
-    for (m.home=8;m.home;m.home--) {
+    for (m.home=10;m.home;m.home--) {
         ui_draw(&m,OFF,8,0);
         if (m.home==1) save("build/home.rgb565");
     }
@@ -314,11 +317,11 @@ int main(void) {
     m.step=8;
     current(&m)->stored[8].tone=BEND;
     m.bank[0][1]=m.bank[0][0];
-    m.bank[0][1].live=(Patch){SYNC,1,8,12,4};
+    m.bank[0][1].live=(Patch){SYNC,1,8,12,4,0,0};
     for (int i=0;i<16;i+=3) m.bank[0][1].note[i]=0;
     m.bank[0][1].locks=0x1100;
     m.bank[0][2].live.tone=RUST;
-    current(&m)->live=(Patch){RASP,0,11,5,0};
+    current(&m)->live=(Patch){RASP,0,11,5,0,9,5};
     m.playing=0;
     m.tracks[0].next=0;
     ui_draw(&m,HP,8,0);
@@ -343,7 +346,39 @@ int main(void) {
     m.field=GATE;
     ui_draw(&m,HP,8,0);
     save("build/voice.rgb565");
+    // Filter ON: the FILT readout, CUT/RES values and the filtered scope
+    // must render and converge like any other VOICE state.
+    current(&m)->motion.filter=1;
+    current(&m)->motion.mod[0][m.cursor]=90;
+    current(&m)->motion.mod[1][m.cursor]=40;
+    ui_draw(&m,HP,8,0);
+    check_refresh(&m,HP,8);
+    save("build/voice-filt.rgb565");
+    current(&m)->motion.filter=0;
+    current(&m)->motion.mod[0][m.cursor]=0;
+    current(&m)->motion.mod[1][m.cursor]=0;
+    ui_draw(&m,HP,8,0);
+    check_refresh(&m,HP,8);
     m.model=5; m.column5=1;
+    // A fresh SH5 machine for the column5 VOICE fixture: the model never
+    // changes at runtime, so switch machines, not fields.
+    Machine v5={0}; machine_init(&v5); v5.model=5; v5.column5=1;
+    ui_draw(&v5,HP,8,0);
+    edit(&v5,1u<<SHIFT);
+    v5.field=VCUT;
+    ui_draw(&v5,HP,8,0);
+    check_refresh(&v5,HP,8);
+    save("build/voice5.rgb565");
+    // WAVE editor fixture: a WTAB patch opens the full-screen table editor.
+    Machine wv={0}; machine_init(&wv); wv.model=5; wv.column5=1;
+    wv.bank[0][0].live.tone=WTAB; wv.bank[0][0].live.color=1;
+    wv.sound_page=1;
+    edit(&wv,1u<<ENTER);
+    assert(wv.wave_page && wv.wave_no==1);
+    wv.wave_pos=9;
+    ui_draw(&wv,HP,8,0);
+    check_refresh(&wv,HP,8);
+    save("build/wave.rgb565");
     assert(!stage_input(&m,1ull<<ERASE) && m.tone_pick);
     ui_draw(&m,HP,8,0);
     check_refresh(&m,HP,8);
@@ -466,7 +501,7 @@ int main(void) {
         m.notice=i%(SONG_EMPTY+1);
         m.changed=i%2;
         current(&m)->note[i]=i%13;
-        *patch_at(current(&m),i)=(Patch){i%TONES,i%3,i,15-i,i%8};
+        *patch_at(current(&m),i)=(Patch){i%TONES,i%3,i,15-i,i%8,0,0};
         ui_draw(&m,FAULT,20,i%7);
     }
     // Display-only fixtures. No playback or persistent pattern data.
@@ -656,7 +691,7 @@ int main(void) {
             m.tracks[0].slot=m.tracks[0].next=(i/2)%8;
             m.field=i%FIELDS;
             m.cursor=(15-i%16);
-            current(&m)->live=(Patch){i%8,i%3,i%16,15-i%16,i%8};
+            current(&m)->live=(Patch){i%8,i%3,i%16,15-i%16,i%8,0,0};
             current(&m)->note[m.cursor]=i%13;
             ui_draw(&m,HP,8,0);
             check_refresh(&m,HP,8);
@@ -691,6 +726,15 @@ int main(void) {
         assert(!stage_input(&m,1ull<<BACK) && !m.fx_page);
         ui_draw(&m,HP,8,0);
         check_refresh(&m,HP,8);
+        if (model==5) {
+            // The FX origin also opens the FX editor while stopped.
+            Machine fs={0}; machine_init(&fs); fs.model=5; fs.column5=1;
+            fs.fx=(Effects){3,5,3,5,0,0x36,{4,3,2,4,6,8,3,4}};
+            assert(!panel_key(&fs,1ull<<LIST_KEY,0) && fs.fx_page);
+            ui_draw(&fs,HP,8,0);
+            check_refresh(&fs,HP,8);
+            save("build/fx-stop.rgb565");
+        }
     }
     for (int model=4;model<=5;++model) {
         m=(Machine){.column5=model==5,.model=model};

@@ -15,5 +15,5 @@ def encode(name):
         raw.extend(((px>>11)*255//31,((px>>5)&63)*255//63,(px&31)*255//31))
     png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',854,480,8,2,0,0,0))
     Path(f'build/{name}.png').write_bytes(png+chunk(b'IDAT',zlib.compress(raw,9))+chunk(b'IEND',b''))
-for screen in ('demos','fine','beat','grid5','parts','pen','take','files','factory','sample','draw','prep','home','touch','alter','ghost','dual','bit-live','unit-one','keytest','boot','perf','motion','mod','groove','trig','poly','route','chain','picker','chain-live','scene','screen','empty','song','end','ready','edit','order','outro','voice','tones','pcm','fx','bits'):
+for screen in ('demos','fine','beat','grid5','parts','pen','take','files','factory','sample','draw','prep','home','touch','alter','ghost','dual','bit-live','unit-one','keytest','boot','perf','motion','mod','groove','trig','poly','route','chain','picker','chain-live','scene','screen','empty','song','end','ready','edit','order','outro','voice','voice-filt','voice5','wave','tones','pcm','fx','fx-stop','bits','take-confirm'):
     encode(screen)

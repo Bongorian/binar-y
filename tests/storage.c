@@ -82,10 +82,10 @@ int main(void) {
     assert(!request_save(&a,0) && a.notice==MUTE_FIRST && !writes);
     for (int i=0;i<SLOTS;++i) {
         Pattern *p=&a.bank[0][i];
-        p->live=(Patch){i+8,i%3,15-i,i,7-i};
+        p->live=(Patch){i+8,i%3,15-i,i,7-i,i%16,(i*3)%16};
         p->locks=i%2?0xa55a:0x5aa5;
         for (int j=0;j<16;++j) {
-            if (p->locks&(1u<<j)) p->stored[j]=(Patch){j,j%3,j,15-j,(j+i)%8};
+            if (p->locks&(1u<<j)) p->stored[j]=(Patch){j,j%3,j,15-j,(j+i)%8,(j+i)%16,(j*5+i)%16};
             p->note[j]=(i+j)%12+1;
         }
     }
@@ -156,6 +156,36 @@ int main(void) {
     save(&b);
     assert(boot().bpm==100 && boot().storage==SD_OK);
     puts("8 tracks, 64 patterns, 1024 steps, patches, locks, BPM, selected slot, alternate copies and recovery OK");
+    // FORMAT 15: a version-14 sector or a dirty extension tail rejects
+    // only its own generation; the other copy still loads.
+    for (int mode=0;mode<2;++mode) {
+        setup();
+        a=boot();
+        a.bank[3][5].live.decay=9; a.bank[3][5].live.color=4;
+        save(&a);
+        uint8_t *x=media[A0+2*(BANK_SIDE+4*TRACKS+3)].data;
+        if (mode) x[200]=1; else x[8]=14;
+        put32(x+508,checksum(x));
+        b=boot();
+        assert(b.storage==SD_RECOVER && !b.bank[3][5].live.decay);
+    }
+    puts("FORMAT 15 extension round trip and generation rejection OK");
+    // FORMAT 16: the wave bank round-trips, and a dirty wave tail rejects
+    // only its own generation.
+    for (int mode=0;mode<2;++mode) {
+        setup();
+        a=boot();
+        a.waves[3][7]=-55; a.waves[7][31]=123;
+        save(&a);
+        b=boot();
+        assert(b.storage==SD_OK && b.waves[3][7]==-55 && b.waves[7][31]==123);
+        uint8_t *x=media[A0+2*(BANK_SIDE+5*TRACKS)].data;
+        if (mode) x[400]=1; else x[8]=15;
+        put32(x+508,checksum(x));
+        b=boot();
+        assert(b.storage==SD_RECOVER && b.waves[3][7]!=-55);
+    }
+    puts("FORMAT 16 wave bank round trip and generation rejection OK");
 
     for (int cut=1;cut<512;++cut) {
         setup();
@@ -175,7 +205,7 @@ int main(void) {
         setup();
         cut_page=at;
         a=boot();
-        edit(&a,1<<H);
+        edit(&a,1<<C);
         partial=256;
         save(&a);
         b=boot();
@@ -185,7 +215,7 @@ int main(void) {
     setup();
     a=boot();
     bad_read=1;
-    edit(&a,1<<H);
+    edit(&a,1<<C);
     save(&a);
     assert(a.storage==SD_FAILED && a.changed && writes==BANK_SIDE);
     setup();
@@ -266,7 +296,7 @@ int main(void) {
         save(&a);
         uint8_t *b=media[B1].data;
         if (bad==0) { put16(b+16,65535); b[3]|=1; }
-        if (bad==1) { b[20]=1; put16(b+28,0x8033); }
+        if (bad==1) { b[20]=1; put16(b+28,0x803f); } // extra-model index 15: invalid
         if (bad==2) put16(b+28,0); // locked rest
         put32(b+508,checksum(b));
         assert(boot().storage==SD_RECOVER);
@@ -297,7 +327,7 @@ int main(void) {
         a=boot();
         a.bank[7][7].motion.program=128;
         save(&a);
-        uint8_t *b=media[LAST-2*TRACKS].data;
+        uint8_t *b=media[A0+2*(BANK_SIDE+2*TRACKS+7)].data;
         unsigned off=(unsigned[]){0,16,32,48,50,51,51,52,68,84,100,101,102,103,
                                    116,117,118,119,120,121}[field];
         b[16+AUTOMATION*3+off]=(unsigned[]){128,129,129,121,129,25,231,129,129,129,
@@ -334,7 +364,12 @@ int main(void) {
     }
     a=boot();
     assert(a.storage==SD_FAILED && !request_save(&a,1) && !writes);
-    for (unsigned n=0;n<131072;++n) assert(patch_code(unpack(n))==n);
+    for (unsigned n=0;n<131072;++n) {
+        // The one invalid family (extra-model index 15) unpacks to the
+        // octave-3 sentinel so valid() rejects it; all else round-trips.
+        if ((n&0x18003)==0x18003 && ((n>>2)&15)==15) { assert(unpack(n).octave>2); continue; }
+        assert(patch_code(unpack(n))==n);
+    }
     puts("17-bit patch packing and incompatible format rejection OK");
     puts("All 64 song rows round-trip and malformed orders rejected");
     puts("511 torn prefixes, readback failure, replaced media, FAT mismatch, bounds and sequence wrap OK");

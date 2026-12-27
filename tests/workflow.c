@@ -10,6 +10,11 @@ static void press(unsigned k) {
     unsigned a=stage_input(&m,d);
     if (a) edit(&m,a);
 }
+static void undo(void) {
+    uint64_t d=panel_key(&m,(1ull<<SHIFT)|(1ull<<BACK),1);
+    unsigned a=stage_input(&m,d);
+    if (a) edit(&m,a);
+}
 static void init(void) {
     memset(&m,0,sizeof m); machine_init(&m);
     m.model=5; m.column5=1; m.song.mode=1;
@@ -27,7 +32,7 @@ int main(void) {
     press(N);press(KEY_B);
     assert(!m.bank[0][1].note[0] && m.bank[0][1].note[4]==3 && !m.bank[0][1].note[5]);
     press(KEY_B);assert(m.flow.error==1);
-    press(TEMPO_DEC);assert(!m.bank[0][1].note[4]);press(BACK);
+    undo();assert(!m.bank[0][1].note[4]);press(BACK);
     init();m.song.mode=0;
     press(N);assert(m.flow.page==BEAT_VIEW);
     press(SPACE5);assert(m.playing);
@@ -36,8 +41,8 @@ int main(void) {
     assert(stage_touch(&m,400,400,0));
     for(int j=0;j<5;j++) assert(current(&m)->note[j]==1);
     assert(!m.bank[7][0].note[0]);
-    press(TEMPO_DEC);assert(!current(&m)->note[2]);
-    press(TEMPO_DEC);assert(current(&m)->note[2]);
+    undo();assert(!current(&m)->note[2]);
+    undo();assert(current(&m)->note[2]);
     press(S_OR_O); assert(m.bank[1][1].note[4]);
     press(FLIP);assert(m.tracks[1].next==1 && m.tracks[1].slot==0);
     press(LIST_KEY);assert(m.flow.error==4);
@@ -56,7 +61,7 @@ int main(void) {
     m.scenes.used=255;press(LIST_KEY);press(ENTER);assert(m.flow.error==2 && m.song.length==3);
     press(EIWA);assert(m.song.mode && m.song.pos==2 && !m.playing && !m.flow.page);
     init();m.song.row[0].shift[1]=3; m.scenes.bank[0].muted=4;
-    press(MUTE_TRACK);press(RIGHT);press(Q);press(N);
+    press(TOOLS_KEY);press(RIGHT);press(Q);press(N);
     assert(song_shift(&m)==3 && m.muted==4);
     press(SPACE5);press(FLIP);render(&m,0,88200);
     press(BACK);assert(!m.muted && !m.playing && m.tracks[0].slot==0);
@@ -73,7 +78,7 @@ int main(void) {
     press(H);assert(pen_read(&m,3)==85);
     press(B_OR_M);assert(m.motion_page && m.flow.detail && m.motion_tab==MOTION_MOD && m.lane==CUTOFF);
     press(R);assert(pen_read(&m,3)==86);
-    press(TEMPO_DEC);assert(pen_read(&m,3)==85);
+    undo();assert(pen_read(&m,3)==85);
     press(BACK);assert(m.flow.page==DRAW_VIEW && m.cursor==3 && m.playing && m.flow.fine);
     press(BACK);press(BACK);press(BACK);
     assert(m.flow.page==PARTS_VIEW && m.track==1 && !m.playing);
@@ -81,7 +86,7 @@ int main(void) {
     puts("BEAT: row latch, undo, side boundaries, DRAW, commit, scene full, linked return OK");
 
     init();
-    press(MUTE_TRACK); assert(m.flow.page==PARTS_VIEW);
+    press(TOOLS_KEY); assert(m.flow.page==PARTS_VIEW);
     press(RIGHT); press(X);
     assert(m.song.row[0].shift[1]==1 && !m.song.row[1].shift[1]);
     press(Q);
@@ -101,13 +106,13 @@ int main(void) {
         assert(flow_touch(&m,28,382,1) && flow_touch(&m,810,142,0));
         assert(pen_read(&m,15)==top[j]);
         for (unsigned k=2;k<16;k++) assert(pen_read(&m,k)>=pen_read(&m,k-1));
-        press(TEMPO_DEC);assert(!memcmp(&org,current(&m),sizeof org));
-        press(TEMPO_DEC);assert(pen_read(&m,15)==top[j]);
+        undo();assert(!memcmp(&org,current(&m),sizeof org));
+        undo();assert(pen_read(&m,15)==top[j]);
     }
     assert(current(&m)->motion.filter==1);
     press(BACK);press(BACK);press(BACK);
     assert(m.song.mode && !m.flow.page && !m.song.pos);
-    m.scenes.used=255;press(MUTE_TRACK);
+    m.scenes.used=255;press(TOOLS_KEY);
     Song before=m.song;
     press(S_OR_O);
     assert(m.flow.error==2 && !memcmp(&before,&m.song,sizeof before));
@@ -118,7 +123,7 @@ int main(void) {
     press(S_OR_O);
     assert(m.song.row[0].part[0].pair==1 && m.bank[0][3].note[2]==9);
     init();
-    press(SPACE5); press(LIST_KEY); assert(m.flow.armed);
+    press(SPACE5); press(TEMPO_DEC); assert(m.flow.armed);
     render(&m,0,88200*3);
     assert(m.flow.count==1 && m.flow.run[0].bars==2);
     press(X);render(&m,0,88200*2);
@@ -129,9 +134,17 @@ int main(void) {
     assert(m.song.length==4 && m.song.pos==2 && m.song.row[3].scene==2);
     press(TEMPO_DEC);assert(m.song.length==2);
     init();
-    press(SPACE5);press(LIST_KEY);render(&m,0,88200*2);press(SPACE5);press(BACK);
+    press(SPACE5);press(TEMPO_DEC);render(&m,0,88200*2);press(SPACE5);press(BACK);
     assert(!m.flow.page && m.song.length==2);
-    m.song.loop=1;press(SPACE5);press(LIST_KEY);render(&m,0,88200*19);press(SPACE5);press(ENTER);
+    m.song.loop=1;press(SPACE5);press(TEMPO_DEC);render(&m,0,88200*19);press(SPACE5);
+    unsigned before_bars=m.song.row[0].bars;
+    // Replace is two-step: the first ENTER only arms it, the song is
+    // untouched; BACK disarms without discarding the take.
+    press(ENTER);
+    assert(m.flow.page==TAKE_VIEW && m.flow.confirm && m.song.length==2 && m.song.row[0].bars==before_bars);
+    press(BACK);
+    assert(m.flow.page==TAKE_VIEW && !m.flow.confirm && m.flow.count);
+    press(ENTER);press(ENTER);
     assert(m.song.length==2 && m.song.row[0].bars==16 && m.song.row[1].bars==2);
     puts("PARTS / clone isolation / seven pen lanes / gesture undo / TAKE append, cancel and replace OK");
 }

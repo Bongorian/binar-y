@@ -4,8 +4,8 @@ from pathlib import Path
 
 def sector(side):
     b=bytearray(512)
-    struct.pack_into('<2s6xBB', b, 0, b'BY',14,side)
-    if side%32<8:
+    struct.pack_into('<2s6xBB', b, 0, b'BY',16,side)
+    if side%48<8:
         b[4]=3|(4<<3)
         b[6]=3|((side%8)<<4)
         b[10]=120
@@ -16,4 +16,4 @@ def sector(side):
     return b
 
 if __name__=='__main__':
-    Path('build/BINAR-Y.BIN').write_bytes(b''.join(sector(i) for i in range(64)))
+    Path('build/BINAR-Y.BIN').write_bytes(b''.join(sector(i) for i in range(96)))

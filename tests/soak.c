@@ -46,7 +46,7 @@ int main(void) {
     m.tick=661500-37*m.bpm+7;
     m.bank[0][1].note[0]=1;
     m.bank[0][1].locks=1;
-    m.bank[0][1].stored[0]=(Patch){FOLD,1,9,3,0};
+    m.bank[0][1].stored[0]=(Patch){FOLD,1,9,3,0,0,0};
     edit(&m,1<<RIGHT);
     unsigned idx=finished;
     REG(SEMA)=1u<<16;
