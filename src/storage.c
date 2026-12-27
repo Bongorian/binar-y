@@ -478,6 +478,79 @@ static int read_kit(void) {
     return 1;
 }
 
+// Raw microphone PCM is independent of the song's edit recipe. Each
+// slot has two fixed banks. Publish the header only after a full readback.
+enum { MIC_DATA=PCM_POINTS/256, MIC_SIDE=1+MIC_DATA, MIC_PAGES=PCM_COUNT*2*MIC_SIDE };
+static uint32_t mic_lba[MIC_PAGES],mic_check[MIC_PAGES];
+static int mic_open;
+
+static unsigned mic_offset(unsigned slot,unsigned side) {
+    return (slot*2+side)*MIC_SIDE;
+}
+
+static int mic_header(unsigned slot,unsigned side,Sector *s) {
+    return sd_read(mic_lba[mic_offset(slot,side)],s) && same(s->data,"BYMIC01!",8) &&
+        s->data[8]==slot && s->data[9]==side && checksum(s->data)==get32(s->data+508) &&
+        (get32(s->data+16)==0 || get32(s->data+16)==PCM_POINTS);
+}
+
+static int mic_payload(unsigned slot,unsigned side,const Sector *header,int16_t *dst) {
+    if (!get32(header->data+16)) return 1;
+    Sector part;
+    uint32_t crc=0xffffffffu;
+    unsigned base=mic_offset(slot,side)+1;
+    for (unsigned j=0;j<MIC_DATA;++j) {
+        if (!sd_read(mic_lba[base+j],&part)) return 0;
+        crc=crc_update(crc,part.data,512);
+        if (dst) __builtin_memcpy(dst+256*j,part.data,512);
+    }
+    return ~crc==get32(header->data+20);
+}
+
+static int mic_best(unsigned slot,Sector headers[2],int16_t *dst) {
+    int a=mic_header(slot,0,&headers[0]),b=mic_header(slot,1,&headers[1]);
+    uint32_t delta=a && b?get32(headers[1].data+12)-get32(headers[0].data+12):0;
+    unsigned side=!a || (b && delta && delta<0x80000000u);
+    for (unsigned attempt=0;attempt<2;++attempt,side^=1)
+        if ((side?b:a) && mic_payload(slot,side,&headers[side],dst)) return side;
+    return -1;
+}
+
+static void read_mics(void) {
+    mic_open=locate("MIC     BIN",MIC_PAGES,mic_lba);
+    if (mic_open!=1) return;
+    for (unsigned slot=0;slot<PCM_COUNT;++slot) {
+        Sector h[2];
+        int active=mic_best(slot,h,mic_pcm[slot]);
+        if (active>=0 && get32(h[active].data+16)) mic_slots|=1u<<slot;
+    }
+}
+
+int storage_mic(unsigned slot,const int16_t *pcm) {
+    if (slot>=PCM_COUNT || !sd_ready() || mic_open<0) return -1;
+    if (!mic_open) return 0;
+    if (locate("MIC     BIN",MIC_PAGES,mic_check)!=1 || !same(mic_lba,mic_check,sizeof mic_lba)) return -1;
+    Sector h[2],part,verify;
+    int active=mic_best(slot,h,NULL);
+    if (active<0) return -1;
+    unsigned side=active^1,base=mic_offset(slot,side);
+    for (unsigned j=0;j<MIC_DATA;++j) {
+        __builtin_memcpy(part.data,pcm+256*j,512);
+        unsigned lba=mic_lba[base+1+j];
+        if (!sd_write(lba,&part) || !sd_read(lba,&verify) || !same(&part,&verify,512)) return -1;
+    }
+    part=(Sector){0};
+    __builtin_memcpy(part.data,"BYMIC01!",8);
+    part.data[8]=slot;
+    part.data[9]=side;
+    put32(part.data+12,get32(h[active].data+12)+1);
+    put32(part.data+16,PCM_POINTS);
+    put32(part.data+20,crc32((const uint8_t *)pcm,2*PCM_POINTS));
+    put32(part.data+508,checksum(part.data));
+    return sd_write(mic_lba[base],&part) && sd_read(mic_lba[base],&verify) &&
+        same(&part,&verify,512)?1:-1;
+}
+
 static Sector original[2][BANK_SIDE] __attribute__((section(".samples")));
 static uint32_t address[PAGES];
 static unsigned latest;
@@ -486,9 +559,11 @@ static int pinned;
 static void probe_log(void);
 void storage_load(Machine *m) {
     pinned=0;
+    mic_open=0;
     if (!sd_ready()) return;
     kit_error=!read_kit();
     source_init();
+    read_mics();
     int result=locate("BINAR-Y BIN",PAGES,address);
     if (!result) return;
     m->storage=SD_FAILED;
@@ -701,9 +776,9 @@ int resume_work(Machine *m,const WorkTransfer *w) {
     machine_init(m);
     m->model=model; m->storage=state;
     for(unsigned i=0;i<TRACKS;i++) decode(m,w->bank+i,i);
-    mic_slots=w->mic;
+    mic_slots|=w->mic;
     for(unsigned i=0;i<PCM_COUNT;i++) {
-        if (mic_slots&(1u<<i)) {
+        if (w->mic&(1u<<i)) {
             __builtin_memcpy(mic_pcm[i],w->pcm[i],sizeof w->pcm[i]);
         }
         sample_render(i,&m->cuts[i],0);

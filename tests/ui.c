@@ -480,7 +480,7 @@ int main(void) {
     save("build/sample.rgb565");
     sample_key(&cut,1ull<<P,0);
     ui_draw(&cut,HP,8,0);
-    save("build/mic-armed.rgb565");
+    save("build/mic-record.rgb565");
     for (unsigned i=0;i<PCM_POINTS;++i)
         take_pcm[i]=((int)(i%191)-95)*(int)(1+(PCM_POINTS-i)/104);
     cut.sampler.take=1;

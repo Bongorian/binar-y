@@ -39,6 +39,18 @@ int main(void) {
     press(KEY_T);assert(m.tone_pick && m.tone_target==TONE_STEP);
     press(BACK);assert(!m.tone_pick && !current(&m)->locks);
     press(RIGHT);press(KEY_T);assert(m.tone_pick && m.tone_target==TONE_MAIN && !current(&m)->note[1]);
+    init(); m.song.mode=0;
+    press(SPACE5);press(NEXT_TRACK);
+    assert(m.playing && m.studio==1 && grid_touchable(&m));
+    m.tracks[0].next=1;
+    assert(stage_touch(&m,147,155,1) && m.cursor==1 && current(&m)->note[1]==1);
+    assert(m.playing && m.tracks[0].next==1 && !stage_touch(&m,480,155,1));
+    assert(!m.bank[0][1].note[0] && m.tracks[0].slot==0);
+    assert(stage_touch(&m,24+96+GRID_LOCK_X+4,133+GRID_LOCK_Y+4,1) && m.tone_pick);
+    m.tracks[0].slot=1; // An arrangement or a queued side switch reached its boundary.
+    press(RIGHT);press(ENTER);
+    assert(!m.tone_pick && m.notice==WAIT_BAR && m.bank[0][1].live.tone==RASP);
+    press(BACK);assert(m.playing && !m.studio);
     init();m.song.mode=0;current(&m)->motion.rhythm.length=5;
     press(N);press(KEY_B);
     assert(!m.bank[0][1].note[0] && m.bank[0][1].note[4]==3 && !m.bank[0][1].note[5]);

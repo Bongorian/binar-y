@@ -68,6 +68,16 @@ static void guide_row(int y,unsigned bg,const GuidePair *pairs,unsigned n) {
         x+=w+8+width(SMALL,pairs[i].action)+24;
     }
 }
+static void footer_back_at(int right,unsigned bg,const char *action) {
+    guide_at(right-cap_width("BACK")-8-width(SMALL,action),458,"BACK",action,bg);
+}
+static void footer_back(unsigned bg,const char *action) {
+    footer_back_at(830,bg,action);
+}
+static void footer(unsigned bg,const GuidePair *pairs,unsigned n,const char *back) {
+    guide_row(458,bg,pairs,n);
+    footer_back(bg,back);
+}
 static void symbol(int x,int y,unsigned kind) {
     if (kind==PARTS_VIEW) {
         for (int i=0;i<4;i++) box(x+17*(i%2),y+17*(i/2),13,13,i==2?WHITE:HOT);
@@ -214,12 +224,12 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
         header_cluster(m,out,vol,fault);
         // Each column is a bar, each row a track. Editing a shared slot
         // changes every row in the reference count on the right.
-        night_text(24,97,MONO,"TRACK",ASH);
-        night_text(743,97,MONO,"ROWS",ASH);
+        night_text(24,97,MONO,"TRACK / PATTERN",ASH);
+        night_text(741,97,SMALL,"ROW USES",ASH);
         for (unsigned j=0;j<e->bars;j++) {
             int x=230+j*31;
             number(x+25,97,MONO,j+1,2,j==w->bar?HOT:ASH,NIGHT);
-            if (e->shift[j]) box(x+3,104,21,3,AMBER);
+            if (j==w->bar || e->shift[j]) box(x+3,104,21,3,j==w->bar?HOT:AMBER);
         }
         for (unsigned t=0;t<8;t++) {
             int y=114+t*37,sel=t==m->track;
@@ -235,10 +245,10 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
             for (unsigned j=0;j<16;j++) {
                 int x=230+31*j;
                 if (j>=e->bars) { box(x+11,y+15,5,3,TRACK); continue; }
-                unsigned b=row_slot(m,e,t,j)&1;
-                unsigned fill=j==w->bar?HOT:b?TRACK:BG;
+                unsigned at=row_slot(m,e,t,j),b=at&1;
+                unsigned fill=j==w->bar && sel?HOT:sel?PALE:b?TRACK:BG;
                 box(x,y,28,33,fill);
-                print(x+8,y+23,MONO,b?"B":"A",j==w->bar?INK:b?WHITE:INK,fill);
+                print(x+(28-width(SMALL,slots[at]))/2,y+23,SMALL,slots[at],!sel && b?WHITE:INK,fill);
             }
             number(783,y+25,TEXT,refs,2,refs>1?HOT:ASH,NIGHT);
             if (refs>1) {
@@ -247,9 +257,9 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
         }
         if (w->error) {
             night_text(24,458,TEXT,w->error==1?"NO FREE PATTERN":"NO FREE SCENE",HOT);
-            guide(645,"BACK","SONG");
+            footer_back(NIGHT,"SONG");
         }
-        else guide_row(458,NIGHT,(GuidePair[]){{"ENT","SHARED"},{"O","FORK"},{"L/R","BAR"},{"Z/X","PITCH"},{"BACK","SONG"}},5);
+        else footer(NIGHT,(GuidePair[]){{"ENT","EDIT PATTERN"},{"O","COPY PATTERN"},{"L/R","BAR"},{"Z/X","PITCH"}},4,"SONG");
     } else if (draw) {
         static const char *const names[]={"NOTE","GATE","FILTER","MOD","CHANCE","RATCHET","SEND"};
         static const unsigned max[]={12,8,128,128,100,8,9};

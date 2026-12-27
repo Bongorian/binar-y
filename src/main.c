@@ -753,22 +753,25 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
             auto_step();
             if (prev_phase!=automatic) { clock=us(); idle_panel(clock,1); }
         }
-        static unsigned ready_at;
-        static int waiting;
-        if (!m.sampler.open || m.sampler.message!=CUT_WAIT) waiting=0;
-        else if (!waiting) { ready_at=us()+1000000; waiting=1; }
-        else if ((int32_t)(us()-ready_at)>=0) m.sampler.message=CUT_RECORD;
-        if (m.sampler.open && m.sampler.message==CUT_RECORD) {
+        if (m.sampler.open && (m.sampler.message==CUT_RECORD || m.sampler.message==CUT_SAVE)) {
             SampleEditor *s=&m.sampler;
+            int saving=s->message==CUT_SAVE;
             if (!m.playing && !automatic && !m.midi && !monitor.usb) pause_output();
             if (m.playing || automatic || m.midi || monitor.usb) s->message=CUT_MUTE;
-            else if (sound!=OFF) s->message=CUT_FAIL;
+            else if (sound!=OFF) s->message=saving?CUT_SD_ERROR:CUT_FAIL;
             else {
                 if (idle(LCD,1)) {
                     ui_draw(&m,sound,volume,0);
                     show_pixels();
-                    s->message=mic_capture();
-                } else s->message=CUT_FAIL;
+                    if (saving) {
+                        int result=storage_mic(s->slot,s->take?take_pcm:mic_pcm[s->slot]);
+                        s->message=result>0?CUT_SAVED:result<0?CUT_SD_ERROR:CUT_SD_MISSING;
+                        if (result>0) {
+                            sample_accept_take(s);
+                            sample_render(s->slot,&m.cuts[s->slot],0);
+                        }
+                    } else s->message=mic_capture();
+                } else s->message=saving?CUT_SD_ERROR:CUT_FAIL;
                 if (s->message==CUT_TAKEN) {
                     s->take++;
                     s->draft=(SampleCut){0};
@@ -866,7 +869,7 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                 if (m.column5) k=editor_keys(&stage_hold,k);
             }
             idle_panel(now,k || m.audition_note || touch.down ||
-                monitor.active || m.sampler.message==CUT_RECORD);
+                monitor.active || m.sampler.message==CUT_RECORD || m.sampler.message==CUT_SAVE);
             if (k!=prev) raw_since=now;
             count=k==prev?count+1:1;
             prev=k;
@@ -1148,7 +1151,8 @@ void brain_main(unsigned zero, unsigned mach, uintptr_t dt, uint32_t entry) {
                 dirty=1;
             }
         }
-        if (paused && !library.page && m.storage!=SD_BUSY && m.sampler.message!=CUT_RECORD) {
+        if (paused && !library.page && m.storage!=SD_BUSY &&
+            m.sampler.message!=CUT_RECORD && m.sampler.message!=CUT_SAVE) {
             enum output target=paused;
             paused=OFF;
             if (!automatic && !monitor.page && !m.playing && sound==OFF) {

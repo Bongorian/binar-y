@@ -367,9 +367,9 @@ int flow_touch(Machine *m,unsigned x,unsigned y,int edge) {
     Workflow *w=&m->flow;
     if (edge && grid_touchable(m) && x<854 && x%427>=24 && x%427<408 && y>=77 && y<393) {
         Track *tr=&m->tracks[m->track];
-        if (w->linked && x/427!=(tr->slot&1u)) return 0;
+        if ((w->linked || m->playing) && x/427!=(tr->slot&1u)) return 0;
         if (y<130) {
-            tr->next=tr->slot=(tr->slot&~1u)|(x/427);
+            if (!m->playing) tr->next=tr->slot=(tr->slot&~1u)|(x/427);
             unsigned local=x%427-24;
             if (y>=86 && y<119 && local>=GRID_TONE_X && local<GRID_TONE_X+GRID_TONE_W)
                 tone_open(m,TONE_MAIN);
@@ -378,7 +378,7 @@ int flow_touch(Machine *m,unsigned x,unsigned y,int edge) {
         if (y<133) return 0;
         unsigned dx=x%427-24,dy=y-133;
         if (dx%96>=91 || dy%65>=60) return 0;
-        tr->next=tr->slot=(tr->slot&~1u)|(x/427);
+        if (!m->playing) tr->next=tr->slot=(tr->slot&~1u)|(x/427);
         m->cursor=4*(dy/65)+dx/96;
         if (dx%96>=GRID_LOCK_X && dx%96<GRID_LOCK_X+GRID_LOCK_W && dy%65>=GRID_LOCK_Y &&
             dy%65<GRID_LOCK_Y+GRID_LOCK_H && current(m)->note[m->cursor]) {
@@ -393,6 +393,7 @@ int flow_touch(Machine *m,unsigned x,unsigned y,int edge) {
         m->scene_pick || m->tone_pick || m->play.page || m->motion_page || m->route_page) return 0;
     if (w->page==PARTS_VIEW) {
         if (!edge) return 0;
+        if (y>=437 && y<465 && x>=24 && x<140) { parts_grid(m,0); return 1; }
         if (x>=24 && x<830 && y>=114 && y<410) {
             m->track=(y-114)/37;
             if (x>=230 && x<726 && (x-230)/31<m->song.row[m->song.pos].bars)
@@ -404,6 +405,11 @@ int flow_touch(Machine *m,unsigned x,unsigned y,int edge) {
             w->bar=(x-230)/31; return 1;
         }
         return 0;
+    }
+    if (edge && m->song.mode && m->song.length && y>=437 && y<465 && x>=24 && x<174) {
+        w->bar=0;
+        parts_open(m);
+        return 1;
     }
     if (w->page==DRAW_VIEW) {
         if (edge) {

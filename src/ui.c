@@ -308,22 +308,29 @@ static void fixed(const Machine *m) {
     if (m->column5) {
         if (m->tone_pick) {
             if (m->tone_pick==2 && m->tone_target==TONE_CURRENT)
-                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"M","SAMPLE"},{"BACK","EXIT"}},4);
+                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"M","SAMPLE"}},3);
             else
-                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"BACK","EXIT"}},3);
+                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"}},2);
+            footer_back_at(670,INK,"EXIT");
         } else if (m->scene_pick) {
             guide_row(458,INK,(GuidePair[]){{"Z/-","SCENE"},{"SHIFT",m->scene_pick==2?"SINGLE":"CHAIN"},{"ENT","DONE"}},3);
         } else if (m->studio==PREP) {
-            guide_row(458,INK,(GuidePair[]){{"O","COPY"},{"-","LAUNCH"},{"BACK","LIVE"}},3);
+            guide_row(458,INK,(GuidePair[]){{"O","COPY"},{"-","LAUNCH"}},2);
+            footer_back_at(670,INK,"LIVE");
         } else if (m->bits) {
             guide_row(458,INK,(GuidePair[]){{"L/R","BIT"},{"ENT","FLIP"},{"UP","CLONE"},{"BACK","LIST"}},4);
         } else if (m->song.mode && !m->studio) {
             guide_row(458,INK,(GuidePair[]){{"TOOL","PARTS"},{"HIST","SCENES"},{"ENT","PLAY ROW"}},3);
         } else if (m->sound_page) {
-            guide_row(458,INK,(GuidePair[]){{"U/D","FIELD"},{"L/R","VALUE"},{"G/H","COARSE"},{"BACK","EXIT"}},4);
+            guide_row(458,INK,(GuidePair[]){{"U/D","FIELD"},{"L/R","VALUE"},{"G/H","COARSE"}},3);
             if (!m->playing) guide_at(VOICE_MIC_X,458,"P","MIC",INK);
+            footer_back_at(670,INK,m->playing?"LIVE":"EXIT");
         } else if (m->flow.linked) {
-            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"},{"BACK","PARTS"}},4);
+            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"N","BEAT"},{"P","DRAW"}},3);
+            footer_back_at(670,INK,"PARTS");
+        } else if (m->playing) {
+            guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"T","TONE"},{"EIWA","VOICE"}},3);
+            footer_back_at(670,INK,"LIVE");
         } else {
             guide_row(458,INK,(GuidePair[]){{"ENT","NOTE"},{"T","TONE"},{"N","BEAT"},{"P","DRAW"},{"EIWA","VOICE"}},5);
         }
@@ -361,12 +368,12 @@ static void grid_cell(unsigned side,unsigned i,unsigned note,Patch p,int locked,
 
 static void grid_view(Machine *m,int first) {
     static unsigned header[2],cells[2][16];
-    int editable=grid_touchable(m);
     for (unsigned side=0;side<2;++side) {
         unsigned slot=(m->tracks[m->track].slot&~1u)+side;
         Pattern *pat=&m->bank[m->track][slot];
         int sounding=slot==m->tracks[m->track].slot;
         int active=sounding^(m->studio==PREP),x=24+427*side;
+        int editable=grid_touchable(m) && (!m->playing || sounding);
         unsigned bg=side?NIGHT:BG,fg=side?WHITE:INK,dim=side?ASH:DIM;
         unsigned pos=m->cursor;
         Patch p=*patch_at(pat,pos);
@@ -677,10 +684,10 @@ static void song_view(Machine *m) {
     box(0,70,427,352,BG);
     box(427,70,427,352,NIGHT);
     label(24,102,MONO,"ROW",DIM);
-    label(91,102,MONO,"PART",DIM);
+    label(91,102,SMALL,"SOURCE",DIM);
     label(162,102,MONO,"BARS",DIM);
     int linked=s->length && s->row[s->pos].scene;
-    label(239,102,MONO,linked?"TRACKS  1 - 8":"0 A   /   1 B",DIM);
+    label(239,102,MONO,linked?"SCENE TRACKS":"BARS: SIDE A/B",DIM);
     if (!s->length) {
         label(24,205,TEXT,m->column5?"LIST   INSERT SCENE":m->model==4?"BS   INSERT SCENE":"HOME   SCENE LIST",INK);
         label(24,247,TEXT,"C     ADD A/B ROW",INK);
@@ -704,7 +711,10 @@ static void song_view(Machine *m) {
         Entry e=s->row[i];
         if (e.scene) print(94,y+26,TEXT,scene_names[e.scene],active?HOT:RED,bg);
         else if (e.silent&(1u<<m->track)) print(93,y+24,MONO,"OFF",active?HOT:RED,bg);
-        else number(120,y+26,TEXT,e.part[m->track].pair+1,1,fg,bg);
+        else {
+            print(94,y+24,MONO,"P",fg,bg);
+            number(124,y+24,MONO,e.part[m->track].pair+1,1,fg,bg);
+        }
         number(197,y+26,TEXT,e.bars,2,fg,bg);
         for (unsigned k=0;k<8;++k) {
             int x=238+k*20;
@@ -892,7 +902,7 @@ static void live_fx(const Machine *m,int first) {
         if (m->column5) guide(24,"O/P","SEND LV");
         else night_text(24,458,MONO,m->model==5?"ENG/JPN AMOUNT":"PREV/NEXT AMOUNT",WHITE);
         guide(239,m->column5?"L":"SHIFT","SEND OFF");
-        guide(689,"BACK",m->playing?"LIVE":"EXIT");
+        footer_back(NIGHT,m->playing?"LIVE":"EXIT");
     }
     if (first || last_bypass!=fx->bypass) {
         box(452,432,226,38,NIGHT);
@@ -1685,8 +1695,8 @@ static void wave_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
         night_text(HEADER_CONTEXT_X,HEADER_BASE,SMALL,"TABLE",ASH);
         header_rule();
         box(24,422,806,2,TRACK);
-        guide_row(458,NIGHT,(GuidePair[]){{"L/R","POINT"},{"E/R","VALUE"},
-            {"U/D","TABLE"},{"I","SHAPE"},{"ENT","USE"},{"BACK","EXIT"}},6);
+        footer(NIGHT,(GuidePair[]){{"L/R","POINT"},{"E/R","VALUE"},
+            {"U/D","TABLE"},{"I","SHAPE"},{"ENT","USE"}},5,"EXIT");
     }
     if (first || m->bpm!=last_bpm || sound!=last_sound || track!=last_track) {
         box(HEADER_TRACK_X,8,830-HEADER_TRACK_X,51,NIGHT);
@@ -1909,10 +1919,11 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
         head|=(m->playing<<8)|(m->cursor<<24);
         static unsigned last_slots;
         unsigned pair=m->tracks[m->track].slot|(m->tracks[m->track].next<<3);
-        static unsigned linked;
-        if (first || linked!=m->flow.linked) fixed(m);
-        linked=m->flow.linked;
-        if (refocus || arrangement || head!=last_header || pair!=last_slots)
+        static unsigned footer_state;
+        unsigned layout=m->flow.linked|(m->playing<<1);
+        if (first || footer_state!=layout) { fixed(m); first=1; }
+        footer_state=layout;
+        if (first || refocus || arrangement || head!=last_header || pair!=last_slots)
             transport(m,out,vol,fault);
         last_slots=pair;
         if (first || state!=last_status) status(m);

@@ -113,8 +113,9 @@ int touch_poll(Machine *m,unsigned now) {
     unsigned page=m->play.page;
     int editor=m->wave_page || m->sound_page || m->motion_page || m->fx_page;
     int surface=!page && !m->route_page &&
-        (m->home?(m->column5 || library.page):editor || (m->playing && m->studio!=1) || (!m->playing &&
-         (grid_touchable(m) || m->tone_pick || library.page || m->scene_pick || m->sampler.open ||
+        (m->home?(m->column5 || library.page):editor || grid_touchable(m) ||
+         (m->playing && (m->studio!=1 || m->tone_pick)) || (!m->playing &&
+         (m->tone_pick || library.page || m->scene_pick || m->sampler.open ||
           (m->column5 && (m->flow.page || (m->song.mode && m->song.length && !m->bits))))));
     if (!m->diag_exit && !surface && page!=TEST_VIEW && page!=ALTER_VIEW && page!=TOUCH_VIEW && page!=BIT_VIEW && page!=GHOST_VIEW && page!=DUAL_VIEW) {
         if (state) close_touch();

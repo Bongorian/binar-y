@@ -33,14 +33,18 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
     header_rule();
     nav(NAV_SAMPLE,"SAMPLE");
     night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,voices[TONES+s->slot],HOT);
-    const char *msg[]={"","P / TAP TO REC","REC  1.49 S","MIC ERROR","TAKE READY","EMPTY","USB / MIDI OFF","OUTPUT OFF","NO SIGNAL","GET READY"};
+    const char *msg[]={
+        [CUT_RECORD]="RECORDING", [CUT_FAIL]="MIC ERROR", [CUT_TAKEN]="TAKE READY",
+        [CUT_EMPTY]="EMPTY", [CUT_MUTE]="USB / MIDI OFF", [CUT_HP]="OUTPUT OFF",
+        [CUT_SILENT]="NO SIGNAL", [CUT_SAVE]="SAVING MIC", [CUT_SAVED]="SAVED TO SD",
+        [CUT_SD_ERROR]="MIC SD ERROR", [CUT_SD_MISSING]="ADD MIC.BIN"
+    };
     const char *title=s->message?msg[s->message]:s->take?"MIC RAM":
         "EDIT";
     night_text(246,HEADER_BASE,SMALL,title,s->message?HOT:ASH);
     header_cluster(m,out,vol,fault);
-    const char *record=s->message==CUT_WAIT?"CANCEL":s->message==CUT_RECORD?"REC":
-        s->message==CUT_ARM?"P RECORD":"P MIC";
-    unsigned rec_color=s->message==CUT_ARM || s->message==CUT_WAIT || s->message==CUT_RECORD?HOT:WHITE;
+    const char *record=s->message==CUT_RECORD?"REC 1.49 S":"P REC";
+    unsigned rec_color=s->message==CUT_RECORD?HOT:WHITE;
     box(SAMPLE_REC_X,SAMPLE_REC_Y,SAMPLE_REC_W,SAMPLE_REC_H,rec_color);
     print(SAMPLE_REC_X+(SAMPLE_REC_W-width(MONO,record))/2,100,MONO,record,INK,rec_color);
     if (draw) {
@@ -95,18 +99,20 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
         print(x+12,351,MONO,fields[j],sel?INK:ASH,bg);
         number(x+143,389,TEXT,values[j],1,sel?INK:WHITE,bg);
     }
-    box(640,400,WIDTH-640,22,NIGHT);
-    if (!draw && s->take) {
-        night_text(698,418,SMALL,"PEAK",ASH);
-        number(788,418,MONO,(peak*100+16384)>>15,1,peak>=32700?HOT:WHITE,NIGHT);
-        night_text(794,418,SMALL,"PCT",ASH);
+    box(24,400,830,22,NIGHT);
+    if (sample_can_save(s) && s->message!=CUT_RECORD && s->message!=CUT_SAVE) {
+        night_text(24,417,SMALL,"PEAK",ASH);
+        number(104,417,MONO,(peak*100+16384)>>15,1,peak>=32700?HOT:WHITE,NIGHT);
+        night_text(326,417,SMALL,"MIC.BIN",ASH);
+        box(SAMPLE_SAVE_X,SAMPLE_SAVE_Y-10,830-SAMPLE_SAVE_X,21,WHITE);
+        print(SAMPLE_SAVE_X+14,SAMPLE_SAVE_Y+6,SMALL,"X SAVE TO SD",INK,WHITE);
     }
     box(0,422,854,58,NIGHT);
-    if (s->message==CUT_WAIT || s->message==CUT_RECORD) {
-        if (s->message==CUT_WAIT) guide_row(458,NIGHT,(GuidePair[]){{"BACK","CANCEL"}},1);
-    } else if (draw) guide_row(458,NIGHT,(GuidePair[]){{"Z","FLIP"},{"X","DOUBLE"},
-        {"C","SMOOTH"},{"R","REV"},{"ENT","USE"},{"BACK","CANCEL"}},6);
-    else guide_row(458,NIGHT,(GuidePair[]){{"U/D","FIELD"},{"L/R","FINE"},
-        {"R","REV"},{"SYM","PLAY"},{"ENT","USE"},{"BACK","CANCEL"}},6);
+    if (s->message!=CUT_RECORD && s->message!=CUT_SAVE) {
+        if (draw) footer(NIGHT,(GuidePair[]){{"Z","FLIP"},{"X","DOUBLE"},
+            {"C","SMOOTH"},{"R","REV"},{"ENT","USE"}},5,"CANCEL");
+        else footer(NIGHT,(GuidePair[]){{"U/D","FIELD"},{"L/R","FINE"},
+            {"R","REV"},{"SYM","PLAY"},{"ENT","USE"}},5,"CANCEL");
+    }
     lasttake=s->take; lastslot=s->slot; prior_flags=p.flags; lastfield=s->field;
 }

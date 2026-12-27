@@ -41,8 +41,19 @@ static unsigned param_value(const SampleEditor *s) {
     return values[s->field];
 }
 static void sample_record(SampleEditor *s) {
-    s->message=s->message==CUT_WAIT?CUT_IDLE:s->message==CUT_ARM?CUT_WAIT:CUT_ARM;
+    s->message=CUT_RECORD;
     s->drag=0;
+}
+int sample_can_save(const SampleEditor *s) {
+    return !(s->draft.flags&DRAW_CUT) && (s->take ||
+        ((s->draft.flags&MIC_CUT) && (mic_slots&(1u<<s->slot))));
+}
+void sample_accept_take(SampleEditor *s) {
+    if (!s->take) return;
+    __builtin_memcpy(mic_pcm[s->slot],take_pcm,sizeof take_pcm);
+    mic_slots|=1u<<s->slot;
+    s->draft.flags|=MIC_CUT;
+    s->take=0;
 }
 static int sample_switch_source(SampleEditor *s) {
     if (s->take || (s->draft.flags&DRAW_CUT) ||
@@ -56,10 +67,11 @@ void sample_key(Machine *m,uint64_t k,int off) {
     SampleEditor *s=&m->sampler;
     unsigned i=s->slot;
     SampleCut *p=&s->draft;
-    if (!s->open || m->playing) return;
+    if (!s->open || m->playing || s->message==CUT_RECORD || s->message==CUT_SAVE) return;
     if (k==(1ull<<P)) { m->audition_note=0; sample_record(s); return; }
-    if (s->message==CUT_WAIT) {
-        if (k==(1ull<<BACK)) s->message=CUT_IDLE;
+    if (k==(1ull<<X) && sample_can_save(s)) {
+        m->audition_note=s->drag=0;
+        s->message=CUT_SAVE;
         return;
     }
     m->audition_note=0;
@@ -74,11 +86,7 @@ void sample_key(Machine *m,uint64_t k,int off) {
         sample_render(i,p,s->take);
         if (!pcm_length[i]) { s->message=CUT_EMPTY; return; }
         if (k==(1ull<<ENTER)) {
-            if (s->take) {
-                __builtin_memcpy(mic_pcm[i],take_pcm,sizeof take_pcm);
-                mic_slots|=1u<<i;
-                p->flags|=MIC_CUT;
-            }
+            sample_accept_take(s);
             m->cuts[i]=*p;
             m->history=0;
             m->changed=1;
@@ -112,13 +120,18 @@ void sample_key(Machine *m,uint64_t k,int off) {
 int sample_touch(Machine *m,unsigned x,unsigned y,int edge) {
     SampleEditor *s=&m->sampler;
     SampleCut *p=&s->draft;
+    if (s->message==CUT_RECORD || s->message==CUT_SAVE) return 0;
     if (edge && x>=SAMPLE_REC_X && x<SAMPLE_REC_X+SAMPLE_REC_W &&
         y>=SAMPLE_REC_Y && y<SAMPLE_REC_Y+SAMPLE_REC_H) {
         m->audition_note=0;
         sample_record(s);
         return 1;
     }
-    if (s->message==CUT_WAIT) return 0;
+    if (edge && x>=SAMPLE_SAVE_X && x<830 && y>=SAMPLE_SAVE_Y-10 && y<SAMPLE_SAVE_Y+11 && sample_can_save(s)) {
+        m->audition_note=s->drag=0;
+        s->message=CUT_SAVE;
+        return 1;
+    }
     if (edge) {
         s->drag=0;
         if (y>=326 && y<399 && x>=27 && x<827) s->field=(x-27)/160;

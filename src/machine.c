@@ -331,6 +331,9 @@ static Patch *tone_picker_patch(Machine *m) {
 static void tone_open(Machine *m,unsigned target) {
     m->notice=NORMAL;
     m->tone_target=target;
+    m->tone_track=m->track;
+    m->tone_slot=m->tracks[m->track].slot;
+    m->tone_step=m->cursor;
     m->tone_choice=tone_picker_patch(m)->tone;
     m->tone_pick=1+(m->tone_choice>=TONES);
 }
@@ -376,6 +379,11 @@ static unsigned pick_tone(Machine *m,uint64_t down) {
         i=j;
         if (is_pcm(i) && !pcm_length[i-TONES]) { m->notice=NO_SAMPLE; return 0; }
         m->tone_pick=0;
+        if (m->playing && m->tone_target!=TONE_CURRENT &&
+            (m->track!=m->tone_track || m->tracks[m->track].slot!=m->tone_slot || m->cursor!=m->tone_step)) {
+            m->notice=WAIT_BAR;
+            return 0;
+        }
         Pattern *pat=current(m);
         Patch *p=tone_picker_patch(m);
         unsigned bit=1u<<m->cursor;
@@ -946,7 +954,7 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
         pick_scene(m,1ull<<scene_keys[layout(m)].code[i]);
         return 1;
     }
-    if (m->tone_pick && !m->playing) {
+    if (m->tone_pick && (!m->playing || m->studio)) {
         if (!edge || x%427<24 || x%427>=404 || y<115) return 0;
         unsigned row=(y-115)/(m->tone_pick==2?43:38);
         if (row>=(m->tone_pick==2?(x/427?6u:7u):8u)) return 0;
@@ -2416,6 +2424,10 @@ uint64_t panel_key(Machine *m,uint64_t k,int off) {
     if (k==BUTTON(KEY_B)) return BUTTON(FLIP);
     if (k==BUTTON(B_OR_M)) return BUTTON(SPACE_OR_DOWN);
     if (k==BUTTON(S_OR_O)) return BUTTON(UP);
+    if (m->playing && m->studio==1 && k==BUTTON(BACK)) {
+        m->studio=m->sound_page=0;
+        return 0;
+    }
     if (m->sound_page) {
         if (k==BUTTON(ENTER)) {
             if (patch_at(current(m),m->cursor)->tone!=WTAB) return BUTTON(SHIFT);

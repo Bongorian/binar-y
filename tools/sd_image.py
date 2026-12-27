@@ -1,6 +1,7 @@
 """Create a regular disk image, without privileges, loop mounts, or device access."""
 from pathlib import Path
 from song_files import files as library_files
+from mic import bank as mic_bank
 import argparse
 import hashlib, os, struct, subprocess, tempfile, zipfile
 os.environ.update(LC_ALL='C.UTF-8',TZ='UTC')
@@ -28,6 +29,7 @@ ce_files=('AppMain.exe','AppMain_.exe','AppMain.cfg','index.din','opener.txt')
 trace_files=ce_files+('ByTrace.dll',)
 
 def verify(root):
+    assert (root/'MIC.BIN').read_bytes()==mic_bank()
     if args.dev:
         for f in trace_files:
             assert (root/'アプリ/BYTRACE'/f).read_bytes()==(Path('build/BYTRACE')/f).read_bytes()
@@ -81,6 +83,7 @@ with tempfile.TemporaryDirectory(dir='build') as tmp:
         (root/Path(f).name).write_bytes(Path(f).read_bytes())
     for name,data in library_files(demo):
         (root/name).write_bytes(data)
+    (root/'MIC.BIN').write_bytes(mic_bank())
     if demo:
         directory=root/'DEMOS'
         directory.mkdir()

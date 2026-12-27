@@ -12,7 +12,9 @@ int sd_read(uint32_t block,Sector *s) {
 }
 int sd_write(uint32_t block,const Sector *s) {
     unsigned hit=0;
-    for (unsigned i=0;i<count_pages(allowed);i++) hit|=book_lba[allowed][i]==block;
+    if (allowed==9) {
+        for (unsigned i=mic_offset(0,0);i<mic_offset(1,0);++i) hit|=mic_lba[i]==block;
+    } else for (unsigned i=0;i<count_pages(allowed);i++) hit|=book_lba[allowed][i]==block;
     assert(hit);
     memcpy(disk+block*512,s,++writes==cut?132:512);
     return 1;
@@ -124,13 +126,34 @@ int main(int argc,char **argv) {
     assert(stage_work(&m,&w));
     static Machine copy;
     copy.model=5; copy.storage=SD_OK;
-    mic_slots=0;mic_pcm[1][542]=0;
+    mic_slots=1;mic_pcm[0][470]=143;mic_pcm[1][542]=0;
     assert(resume_work(&copy,&w));
     assert(copy.changed && copy.cursor==13 && copy.bpm==m.bpm && copy.model==5);
-    assert(mic_slots==2 && mic_pcm[1][542]==1637 && writes==97);
+    assert(mic_slots==3 && mic_pcm[0][470]==143 && mic_pcm[1][542]==1637 && writes==97);
     assert(!memcmp(m.bank,copy.bank,sizeof m.bank));
     w.bank[7].data[77]^=1;
     assert(!resume_work(&copy,&w) && copy.cursor==13);
+    allowed=9;
+    unsigned prior=writes;
+    for (unsigned i=0;i<PCM_POINTS;++i) take_pcm[i]=i%503;
+    assert(storage_mic(0,take_pcm)==1 && writes==prior+MIC_SIDE);
+    mic_slots=0;
+    read_mics();
+    assert(mic_slots==1 && !memcmp(take_pcm,mic_pcm[0],sizeof take_pcm));
+    take_pcm[80]=-2048;
+    cut=writes+1;
+    assert(storage_mic(0,take_pcm)==-1);
+    read_mics();
+    assert(mic_pcm[0][80]==80);
+    cut=writes+MIC_SIDE;
+    assert(storage_mic(0,take_pcm)==-1);
+    read_mics();
+    assert(mic_pcm[0][80]==80);
+    cut=0;
+    assert(storage_mic(0,take_pcm)==1);
+    read_mics();
+    assert(mic_pcm[0][80]==-2048 && !memcmp(take_pcm,mic_pcm[0],sizeof take_pcm));
+    puts("MIC.BIN: save, reboot, torn data/header recovery and isolated writes OK");
     puts("Four protected demos, quick name, RAM-only handoff and damaged transfer rejection OK");
     puts("Library: named song, torn commit, new/load, device calibration, preset reuse, stale media and work file isolation OK");
 }

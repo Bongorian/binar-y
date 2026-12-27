@@ -83,7 +83,7 @@ def run(model, slow=False, library=False, mic=False):
     mic_words=0
     release_frame=release=0
     if mic:
-        sequence='Fppp..'
+        sequence='Fpp..'
         keypad['p']=0x10
     if library:
         # Model the contiguous files on the generated standard image. Only
@@ -301,8 +301,8 @@ def run(model, slow=False, library=False, mic=False):
     cpu.hook_add(UC_HOOK_MEM_WRITE,write,begin=0x80000000,end=0x800fffff)
     cpu.emu_start(base,base+(1<<20), count=500000000)
     if mic:
-        assert mic_words==65536 and len(frames)>=7,(mic_words,len(frames),log)
-        print('SH5 ARM926: VOICE to SAMPLE, arm, countdown, mic capture and DMA shutdown OK')
+        assert mic_words==65536 and len(frames)>=5,(mic_words,len(frames),log)
+        print('SH5 ARM926: VOICE to SAMPLE, single-press recording, mic capture and DMA shutdown OK')
         return
     if library:
         writes=[k for k in card.writes if k not in trace]

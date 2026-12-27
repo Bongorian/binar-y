@@ -1841,10 +1841,8 @@ static void workshop(void) {
     assert(!m.sampler.open && pcm_data[0][0]==0);
     sample_open(&m,0);
     sample_key(&m,1ull<<P,1);
-    assert(m.sampler.message==CUT_ARM);
-    assert(sample_touch(&m,SAMPLE_REC_X+4,SAMPLE_REC_Y+4,1) && m.sampler.message==CUT_WAIT);
-    sample_key(&m,1ull<<BACK,1);
-    assert(m.sampler.open && m.sampler.message==CUT_IDLE);
+    assert(m.sampler.message==CUT_RECORD);
+    m.sampler.message=CUT_IDLE;
     sample_key(&m,1ull<<SHIFT,1);
     assert(sample_touch(&m,27,124,1) && sample_touch(&m,825,315,0));
     assert(sample_point(&m.sampler.draft,0)==15 && !sample_point(&m.sampler.draft,31));
@@ -1853,7 +1851,7 @@ static void workshop(void) {
     assert(!m.sampler.open && pcm_length[0]==PCM_POINTS && sample_point(&m.cuts[0],31)==15);
     factory_kit();
     source_init();
-    puts("PREP, cue, speaker choice, sampler cancel, arm and draw OK");
+    puts("PREP, cue, speaker choice, sampler cancel, direct record and draw OK");
 }
 
 static void test_voice(void) {
@@ -2018,9 +2016,11 @@ static void test_voice_panel(void) {
     assert(!stage_touch(&m,WAVE_X+6,WAVE_Y,0)); // The opening contact cannot draw.
     m.wave_page=0;
     assert(!stage_input(&m,panel_key(&m,1ull<<P,1)) && m.sampler.open);
-    assert(!panel_key(&m,1ull<<P,0) && m.sampler.message==CUT_ARM);
-    assert(!panel_key(&m,1ull<<P,0) && m.sampler.message==CUT_WAIT);
-    assert(sample_touch(&m,SAMPLE_REC_X+4,SAMPLE_REC_Y+4,1) && m.sampler.message==CUT_IDLE);
+    assert(!panel_key(&m,1ull<<P,0) && m.sampler.message==CUT_RECORD);
+    assert(!sample_touch(&m,SAMPLE_REC_X+4,SAMPLE_REC_Y+4,1));
+    m.sampler.take=1;
+    m.sampler.message=CUT_TAKEN;
+    assert(sample_touch(&m,SAMPLE_SAVE_X+4,SAMPLE_SAVE_Y,1) && m.sampler.message==CUT_SAVE);
     puts("VOICE: physical axes, locked step, fader capture, undo, TYPE, WAVE and recorder access OK");
 }
 
