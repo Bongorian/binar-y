@@ -2304,12 +2304,25 @@ int main(int argc,char **argv) {
     assert(stage_touch(&touch,100,355,1)==2 && touch.tone_choice==WTAB);
     assert(stage_touch(&touch,550,355,1)==2 && touch.tone_choice==DEEP);
     assert(stage_touch(&touch,550,395,1)==2 && touch.tone_choice==GRIT);
+    unsigned listed=0;
+    for (unsigned bank=TONE_SYNTH;bank<=TONE_EXTRA;++bank)
+        for (unsigned side=0;side<2;++side)
+            for (unsigned row=0;row<tone_rows(bank,side);++row)
+                listed|=1u<<tone_cell(bank,side,row);
+    assert(listed==(1u<<MODELS)-1);
     touch.tone_pick=0;
     touch.sound_page=1;
+    assert(stage_touch(&touch,VOICE_PRESET_X+2,200,1) && touch.tone_pick==TONE_FACTORY);
+    assert(!stage_input(&touch,1ull<<ENTER) && !touch.tone_pick);
+    assert(factory_match(current(&touch)->live)==0);
+    assert(stage_touch(&touch,VOICE_PRESET_X+2,200,1) && touch.tone_pick==TONE_FACTORY);
+    assert(!stage_input(&touch,1ull<<SPACE_OR_DOWN) && touch.tone_choice==1);
+    assert(!stage_input(&touch,1ull<<ENTER) && !touch.tone_pick);
+    assert(factory_match(current(&touch)->live)==1);
     assert(!stage_input(&touch,1ull<<Q) && touch.engine_panel && touch.field==VCOLOR);
     assert(!stage_input(&touch,1ull<<SPACE_OR_DOWN) && touch.field==VATTACK);
     edit(&touch,stage_input(&touch,1ull<<RIGHT));
-    assert(current(&touch)->live.shape==0x10);
+    assert(current(&touch)->live.shape==0x15);
     assert(stage_touch(&touch,390,VOICE_Y+2*VOICE_DY+23,1));
     assert(touch.field==VFOLD && current(&touch)->live.shape==0x1f);
     assert(!stage_input(&touch,1ull<<Q) && !touch.engine_panel);

@@ -357,18 +357,22 @@ int main(void) {
     m.bpm=120;
     library=(Library){.page=FILES_VIEW,.index=2};
     for (unsigned j=0;j<8;j++) library.file[j].ready=1;
-    library.file[0]=(SongFile){"SET",140,24,255,1};
-    library.file[1]=(SongFile){"PRESS",140,8,27,1};
-    library.file[2]=(SongFile){"RIVET",136,12,119,1};
-    library.file[3]=(SongFile){"BREACH",148,8,99,1};
+    library.file[0]=(SongFile){.name="SET",.bpm=150,.rows=32,.scenes=255,.ready=1,.bars=128};
+    library.file[1]=(SongFile){.name="IRONWALL",.bpm=140,.rows=8,.scenes=27,.ready=1,.bars=32};
+    library.file[2]=(SongFile){.name="RIVET",.bpm=160,.rows=12,.scenes=119,.ready=1,.bars=96};
+    library.file[3]=(SongFile){.name="BREACH",.bpm=168,.rows=12,.scenes=99,.ready=1,.bars=100};
     ui_draw(&m,OFF,0,0);
     save("build/files.rgb565");
     library.page=DEMO_VIEW;
-    library.file[9]=(SongFile){"PRESS",140,8,3,1};
-    library.file[10]=(SongFile){"RIVET",140,8,3,1};
-    library.file[11]=(SongFile){"BREACH",140,8,3,1};
-    library.file[12]=(SongFile){"SPLIT",140,8,3,1};
-    library.index=3;
+    static const char *const demo_title[DEMO_COUNT]={"PRESS","RIVET","BREACH","SPLIT","CINDER","BASALT","SHIVER","VOLTAGE"};
+    static const unsigned demo_bpm[DEMO_COUNT]={150,160,168,135,175,144,180,147};
+    static const unsigned demo_bars[DEMO_COUNT]={96,96,100,88,96,96,104,96};
+    for (unsigned j=0;j<DEMO_COUNT;++j) {
+        SongFile *f=&library.file[DEMO_FIRST+j];
+        *f=(SongFile){.bpm=demo_bpm[j],.rows=12,.scenes=255,.ready=1,.bars=demo_bars[j]};
+        strcpy(f->name,demo_title[j]);
+    }
+    library.index=0;
     ui_draw(&m,OFF,0,0);
     save("build/demos.rgb565");
     library.page=FACTORY_VIEW;
@@ -450,10 +454,13 @@ int main(void) {
     vb->live=factory_preset[1].patch;
     stage_input(&v5,1ull<<Q);
     v5.field=VATTACK;
-    va->live.shape=0x30;
     ui_draw(&v5,HP,8,0);
     check_refresh(&v5,HP,8);
     save("build/voice-engine.rgb565");
+    assert(stage_touch(&v5,VOICE_PRESET_X+2,200,1) && v5.tone_pick==TONE_FACTORY);
+    ui_draw(&v5,HP,8,0);
+    check_refresh(&v5,HP,8);
+    save("build/voice-presets.rgb565");
     // WAVE editor fixture: a WTAB patch opens the full-screen table editor.
     Machine wv={0}; machine_init(&wv); wv.model=5; wv.column5=1;
     wv.bank[0][0].live.tone=WTAB; wv.bank[0][0].live.color=1;
@@ -496,6 +503,14 @@ int main(void) {
     cut.sampler.message=CUT_TAKEN;
     ui_draw(&cut,OFF,0,0); check_refresh(&cut,OFF,0);
     save("build/mic-ready.rgb565");
+    sample_open(&cut,0);
+    cut.sampler.draft.flags=MIC_CUT;
+    mic_slots=1;
+    memcpy(mic_name[0],"WWWWWWWW",9);
+    ui_draw(&cut,OFF,0,0); check_refresh(&cut,OFF,0);
+    save("build/sample-long.rgb565");
+    mic_name[0][0]=0;
+    mic_slots=0;
     sample_open(&cut,0);
     sample_key(&cut,1ull<<SHIFT,0);
     sample_key(&cut,1ull<<X,0);

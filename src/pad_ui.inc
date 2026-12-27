@@ -28,9 +28,10 @@ static void pad_view(Machine *m,int first,enum output out,unsigned vol,unsigned 
         box(0,64,WIDTH,416,NIGHT);
         header_rule();
         header_cluster(m,out,vol,fault);
-        night_text(HEADER_CONTEXT_X,32,SMALL,"UNIT",ASH);
-        number(242,32,MONO,m->device.unit,1,HOT,NIGHT);
-        night_text(HEADER_CONTEXT_X,55,SMALL,touch.error==1?"ADC ERROR":touch.error?"RETRY":
+        int context=75+width(TEXT,views[view])+12;
+        night_text(context,32,SMALL,"UNIT",ASH);
+        number(context+61,32,MONO,m->device.unit,1,HOT,NIGHT);
+        night_text(context,55,SMALL,touch.error==1?"ADC ERROR":touch.error?"RETRY":
                    touch.phase?"TAP CROSS":m->device.calibrated?"CAL OK":"RAW",HOT);
         night_text(328,HEADER_BASE,SMALL,touch.down?"DOWN":"UP",WHITE);
         const char *labels[KEY_COUNT]={"Z","X","C","V","D","G","H","N","P","Q","W","A","E","R","J","L","I","Y",

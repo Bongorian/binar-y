@@ -9,7 +9,7 @@ static void sample_name_view(const Machine *m,enum output out,unsigned vol,unsig
     header_cluster(m,out,vol,fault);
     const NamedTake *entry=&named_takes[s->archive];
     night_text(32,121,SMALL,"TAKES.BIN",ASH);
-    night_text(32,193,LARGE,*s->name?s->name:"TYPE A NAME",WHITE);
+    name_fit(32,577,193,LARGE,*s->name?s->name:"TYPE A NAME",WHITE,NIGHT);
     box(32,216,545,1,TRACK);
     night_text(32,260,MONO,confirm?"SAVE TO ARCHIVE":"A-Z  SPACE  DASH",ASH);
     if (!confirm) night_text(32,300,MONO,"DEL  ERASE",ASH);
@@ -17,7 +17,7 @@ static void sample_name_view(const Machine *m,enum output out,unsigned vol,unsig
     number(673,177,LARGE,s->archive+1,2,HOT,NIGHT);
     night_text(690,177,TEXT,"/ 24",ASH);
     night_text(618,226,MONO,!entry->ready?"SD ERROR":entry->name[0]?"REPLACE":"EMPTY SLOT",entry->name[0]?HOT:ASH);
-    if (entry->name[0]) night_text(618,267,TEXT,entry->name,WHITE);
+    if (entry->name[0]) name_fit(618,830,267,TEXT,entry->name,WHITE,NIGHT);
     box(24,424,806,1,TRACK);
     if (confirm) footer(NIGHT,(GuidePair[]){{"ENT","SAVE"}},1,"CANCEL");
     else footer(NIGHT,(GuidePair[]){{"U/D","SLOT"},{"ENT","NEXT"}},2,"CANCEL");
@@ -48,10 +48,10 @@ static void sample_view(const Machine *m,enum output out,unsigned vol,unsigned f
         if (source_switch) {
             box(SAMPLE_SRC_X,SAMPLE_REC_Y,SAMPLE_SRC_W,SAMPLE_REC_H,TRACK);
             print(SAMPLE_SRC_X+(SAMPLE_SRC_W-width(MONO,name))/2,100,MONO,name,WHITE,TRACK);
-        } else night_text(173,101,TEXT,name,WHITE);
+        } else name_fit(173,324,101,TEXT,name,WHITE,NIGHT);
         if (!draw) {
-            number(361,100,MONO,n*1000/22050,1,ASH,NIGHT);
-            night_text(370,100,MONO,"MS",ASH);
+            number(380,100,MONO,n*1000/22050,1,ASH,NIGHT);
+            night_text(389,100,MONO,"MS",ASH);
         }
         const char *rev=p.flags&REVERSE_CUT?"REVERSE ON":"REVERSE OFF";
         box(SAMPLE_REV_X,SAMPLE_REC_Y,SAMPLE_REV_W,SAMPLE_REC_H,WHITE);

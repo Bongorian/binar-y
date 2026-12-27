@@ -23,28 +23,28 @@
 
 ## 🚀 はじめる
 
-**[公開版 v1.0 をダウンロード](https://github.com/Bongorian/binar-y/releases/latest)** · [機種ごとの対応範囲](docs/build.md#対象機種) · [操作マニュアル](docs/manual.md)
+**[公開版 v2.0 をダウンロード](https://github.com/Bongorian/binar-y/releases/latest)** · [機種ごとの対応範囲](docs/build.md#対象機種) · [操作マニュアル](docs/manual.md)
 
 microSDHC カードと、イメージを書き込むための PC が必要です。配布 ZIP には 2 種類のイメージと、それぞれの SHA-256 が入っています。
 
 | イメージ | 起動時の作業曲 |
 | --- | --- |
-| `binar-y-SD.img` | 空の作業曲。4 曲のデモをメニューから選べる |
-| `binar-y-DEMO.img` | PRESS・RIVET・BREACH をつないだ 96 小節の SET。個別のデモも選べる |
+| `binar-y-SD.img` | 空の作業曲。8 曲のデモをメニューから選べる |
+| `binar-y-DEMO.img` | PRESS・RIVET・BREACH・SPLIT をつないだ 128 小節の SET。個別のデモも選べる |
 
 1. ZIP を展開し、[チェックサムの確認と SD カードの作成](docs/build.md#sd-カード)に従って、イメージをカード全体に書き込みます。**書き込み先のカードは消去されます。**
 2. Brain で **ホーム → アクセサリー → 追加コンテンツ → 追加アプリ・動画 → カード → binar-y** を起動します。
 3. PW-SH5 では **調べる → D** で [デモ](docs/demos.md) を開き、上下で選んで **決定を 2 回** 押します。デモ版の SET は起動直後から再生できます。曲を選び直すと RAM の作業曲が置き換わります。
 4. 起動時は消音です。ヘッドホンを耳から外し、停止中の画面右上で **HP** を選んで音量を下げ、**スペース** で再生します。もう一度押すと停止します。
 
-開発版の PW-SH5 では上段の7キーから LIBRARY、GRID、VOICE、MOTION、SONG、PARTS、LIVE / FX を開けます。[開発版のキー表](docs/manual.md#上段7キー) · [公開版 v1.0 の操作手順](https://github.com/Bongorian/binar-y/blob/v1.0/docs/manual.md)
+PW-SH5 では上段の7キーから LIBRARY、GRID、VOICE、MOTION、SONG、PARTS、LIVE / FX を開けます。[上段キーの操作表](docs/manual.md#上段7キー)
 
 ## 🎛️ 機能
 
 - **🥁 A/B パターン**　8 トラックに各 4 組、各パターンは最大 16 ステップ。長さ、発音確率、条件、ラチェット、微小タイミングをトラックやステップごとに設定できます。
-- **🎹 音作り**　合成モデル 20 種と PCM 8 枠。共有ディレイ、歪み、コンプレッサーを搭載。音源は 22.05 kHz で演算し、44.1 kHz・16 bit（左右同一信号）で出力します。
+- **🎹 音作り**　合成モデル 23 種と PCM 8 枠。SUBKICK と LOGIC のほか、TREMOR・RIPSAW を含む工場音色31種。共有ディレイ、歪み、コンプレッサーを搭載。音源は 22.05 kHz で演算し、44.1 kHz・16 bit（左右同一信号）で出力します。
 - **🎚️ 曲構成とライブ**　8 シーン、最大 64 行のソング。1 行は 1〜16 小節。演奏中はトラックを個別に消音し、面とシーンの切替を次の小節頭に予約できます。TAKE で演奏中のシーンの流れを記録し、ソングに反映できます。
-- **💾 保存と接続**　起動用作業曲、名前付きの曲 8 枠、共通音色 8 枠。ユーザー PCM は別ファイル。USB MIDI ホストに対応し、開発版の USB 診断とは停止中に切り替えます。
+- **💾 保存と接続**　起動用作業曲、名前付きの曲 8 枠、ユーザープリセット16枠、名前付きマイク録音24件。USB MIDI ホストに対応し、開発版の USB 診断とは停止中に切り替えます。
 
 ### 演奏時のキー配置
 
@@ -77,7 +77,7 @@ PW-SH5 系では、上から 2 行は同じ列が同じトラックを指しま�
 
 | | 資料 |
 | --- | --- |
-| 🎹 演奏する | [操作マニュアル](docs/manual.md) · [デモ 4 曲](docs/demos.md) |
+| 🎹 演奏する | [操作マニュアル](docs/manual.md) · [デモ 8 曲](docs/demos.md) |
 | 🛠️ 作る | [ビルド・起動・検証](docs/build.md) · [起動部品と対応ソース](docs/boot-sources.md) |
 | 🔍 実装を追う | [設計](docs/design.md) · [調査記録](docs/research.md) · [出典と実装の対応表](docs/references.md) |
 

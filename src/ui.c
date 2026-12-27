@@ -127,6 +127,20 @@ static void night_text(int x,int y,enum Face f,const char *s,unsigned c) {
     print(x,y,f,s,c,NIGHT);
 }
 
+// Keep names inside their own columns. Detail views retain the full name.
+static unsigned name_fit(int x,int end,int y,enum Face face,const char *name,unsigned fg,unsigned bg) {
+    int room=end-x;
+    int span=width(face,name);
+    if (span<=room) { print(x,y,face,name,fg,bg); return span; }
+    char short_name[5]={0};
+    for (unsigned i=0;i<4 && name[i];++i) short_name[i]=name[i];
+    if (width(face,short_name)>room) face=MONO;
+    if (width(face,short_name)>room) face=SMALL;
+    for (unsigned n=4;n && width(face,short_name)>room;--n) short_name[n-1]=0;
+    print(x,y,face,short_name,fg,bg);
+    return width(face,short_name);
+}
+
 static void triangle_mark(int x,int y,int half,unsigned color) {
     for (int i=0;i<half;++i) box(x+2*i,y+i,2,2*(half-i),color);
 }
@@ -265,7 +279,7 @@ static void transport(const Machine *m,enum output out,unsigned vol,unsigned fau
 }
 
 static const char *const hints[]={"","STOP FIRST","MUTE FIRST","BANK FULL","COPIED","SONG FULL","C  ADD ROW",
-    "NO CLIP","UNDO","REDO","NO UNDO","TEST","OUTPUT OFF","SIDE BUSY","NO SCENES","EMPTY SCENE","- UNLINK","UNLINKED","EMPTY PCM","NO MIDI OUT","NO MIDI IN","SET 01 + 16","WAIT BAR"};
+    "NO CLIP","UNDO","REDO","NO UNDO","TEST","OUTPUT OFF","SIDE BUSY","NO SCENES","EMPTY SCENE","- UNLINK","UNLINKED","EMPTY PCM","NO MIDI OUT","NO MIDI IN","SET 01 + 16","WAIT BAR","WAVE FULL"};
 
 static void status(const Machine *m) {
     static const char *const states[]={"RAM ONLY","SD OK","RECOVER","SD ERROR","SAVED","SAVING"};
@@ -284,8 +298,8 @@ static void fixed(const Machine *m) {
     box(0,70,427,352,BG);
     box(427,70,427,352,NIGHT);
     box(0,422,854,58,INK);
-    const char *help=m->tone_pick==2?"TAP TEST  ENT SET  SHIFT SYNTH  BACK CANCEL":
-        m->tone_pick?"TAP TEST  ENT SET  SHIFT PCM+WAVE  BACK CANCEL":
+    const char *help=m->tone_pick==TONE_FACTORY?"UP/DN PRESET   L/R BANK   ENT APPLY   C MODELS":
+        m->tone_pick?"ENT SET   SHIFT BANK   C FACTORY   BACK CANCEL":
         m->scene_pick==2?"TAP TO ADD   ENTER DONE   SHIFT SINGLE":
         m->scene_pick?(m->column5?"TAP OR KEY   SHIFT CHAIN   BACK CANCEL":"TAP OR KEY    BACK CANCEL"):
         m->song.mode && m->song.length && m->song.row[m->song.pos].scene?
@@ -304,13 +318,15 @@ static void fixed(const Machine *m) {
              m->column5?"ARROWS STEP  ENT NOTE  LIST TONE  F VOICE  M MOTION":
              "ARROWS STEP  ENT NOTE  DEL REST  SHIFT VOICE";
     if (m->studio==PREP) help="TAP NOTE   O COPY   - LAUNCH   BACK LIVE";
-    if (m->column5 && m->tone_pick==2) help="TAP TEST   M SAMPLE   ENT SET   BACK EXIT";
+    if (m->column5 && m->tone_pick==TONE_EXTRA) help="ENT SET  M SAMPLE  C FACTORY  BACK EXIT";
     if (m->column5) {
         if (m->tone_pick) {
-            if (m->tone_pick==2 && m->tone_target==TONE_CURRENT)
-                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"M","SAMPLE"}},3);
+            if (m->tone_pick==TONE_FACTORY)
+                guide_row(458,INK,(GuidePair[]){{"ENT","APPLY"},{"U/D","PRESET"},{"C","MODELS"}},3);
+            else if (m->tone_pick==TONE_EXTRA && m->tone_target==TONE_CURRENT)
+                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"M","SAMPLE"},{"C","FACTORY"}},4);
             else
-                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"}},2);
+                guide_row(458,INK,(GuidePair[]){{"ENT","SET"},{"SHIFT","BANK"},{"C","FACTORY"}},3);
             footer_back_at(670,INK,"EXIT");
         } else if (m->scene_pick) {
             guide_row(458,INK,(GuidePair[]){{"Z/-","SCENE"},{"SHIFT",m->scene_pick==2?"SINGLE":"CHAIN"},{"ENT","DONE"}},3);
@@ -386,10 +402,10 @@ static void grid_view(Machine *m,int first) {
             print(x+6,111,TEXT,slots[slot],active?INK:bg,active?HOT:fg);
             if (editable) {
                 box(x+GRID_TONE_X,86,GRID_TONE_W,33,side?DECK:PALE);
-                print(x+GRID_TONE_X+9,110,TEXT,voices[pat->live.tone],fg,side?DECK:PALE);
+                name_fit(x+GRID_TONE_X+9,x+GRID_TONE_X+91,110,TEXT,voices[pat->live.tone],fg,side?DECK:PALE);
                 print(x+GRID_TONE_X+96,108,SMALL,"MAIN",dim,side?DECK:PALE);
             } else {
-                print(x+57,111,TEXT,voices[p.tone],fg,bg);
+                name_fit(x+57,x+158,111,TEXT,voices[p.tone],fg,bg);
                 print(x+165,109,MONO,lock?"LOCK":"MAIN",dim,bg);
             }
             if (m->studio==PREP) print(x+313,109,MONO,active?"EDIT":"PLAY",active?HOT:fg,bg);
@@ -471,10 +487,26 @@ static void voice_view(Machine *m,int first) {
             box(x,89,34,26,active?HOT:fg);
             print(x+6,108,MONO,slots[slot],active?INK:bg,active?HOT:fg);
             int named=is_pcm(p.tone) && (m->cuts[p.tone-TONES].flags&MIC_CUT) && mic_name[p.tone-TONES][0];
-            const char *sound_name=named?mic_name[p.tone-TONES]:voices[p.tone];
-            enum Face tone_face=named?MONO:TEXT;
-            print(x+47,110,tone_face,sound_name,fg,bg);
-            if (active && m->field==MODEL) box(x+47,115,width(tone_face,sound_name),2,HOT);
+            const char *preset_name=NULL;
+            if (library.patch_ready) for (unsigned i=0;i<USER_PRESETS;++i) {
+                const Preset *candidate=&library.user[i];
+                if (candidate->name[0] && patch_id(candidate->patch)==patch_id(p) &&
+                    candidate->filter==pat->motion.filter && candidate->cutoff==pat->motion.mod[CUTOFF][pos] &&
+                    candidate->resonance==pat->motion.mod[RESONANCE][pos]) {
+                    preset_name=candidate->name;
+                    break;
+                }
+            }
+            if (!preset_name) {
+                int signature=factory_match(p);
+                if (signature>=0) preset_name=factory_preset[signature].name;
+            }
+            const char *sound_name=preset_name?preset_name:named?mic_name[p.tone-TONES]:voices[p.tone];
+            int stacked=preset_name || named;
+            name_fit(x+47,x+(active?169:182),stacked?100:110,named && !preset_name?MONO:TEXT,sound_name,fg,bg);
+            if (stacked) name_fit(x+47,x+169,118,MONO,voices[p.tone],dim,bg);
+            if (active) triangle_mark(x+170,100,5,dim);
+            if (active && m->field==MODEL) box(x+47,120,125,2,HOT);
             print(x+190,108,SMALL,locked?"LOCK":"MAIN",dim,bg);
             if (active) {
                 const char *plot=p.tone==WTAB?"WAVE":is_pcm(p.tone) && !m->playing?"SAMPLE":"DRAG";
@@ -494,6 +526,10 @@ static void voice_view(Machine *m,int first) {
             print(x+8,205,SMALL,"VOICE",dim,bg);
             print(x+207,205,SMALL,m->engine_panel?"ENGINE":"FILTER",dim,bg);
             if (active) {
+                int tab=x+VOICE_PRESET_X-VOICE_X;
+                unsigned fill=side?DECK:PALE;
+                box(tab,188,VOICE_PRESET_W,23,fill);
+                print(tab+(VOICE_PRESET_W-width(SMALL,"PRESETS"))/2,205,SMALL,"PRESETS",fg,fill);
                 const char *panel=m->engine_panel?"Q MIX":"Q ENGINE";
                 print(x+VOICE_W-8-width(SMALL,panel),205,SMALL,panel,side?AMBER:BURNT,bg);
             }
@@ -556,15 +592,26 @@ static void voice_view(Machine *m,int first) {
     }
 }
 
-static void pcm_picker(const Machine *m,unsigned tone,unsigned lock,unsigned saved,int refresh,unsigned before) {
+static void tone_tabs(unsigned bank,int lock) {
+    static const char *const tabs[]={"SYNTH","PCM + SYNTH","FACTORY"};
+    static const char *const detail[]={"16 SYNTH AND DRUM MODELS","8 PCM SLOTS / 7 MODELS","PRESET / ENGINE"};
+    for (unsigned i=0;i<sizeof tabs/sizeof *tabs;++i) {
+        int x=TONE_TAB_X+TONE_TAB_DX*i,sel=(i+TONE_SYNTH)==bank,w=TONE_TAB_DX-5;
+        unsigned bg=sel?INK:PALE;
+        box(x,TONE_TAB_Y,w,TONE_TAB_H,bg);
+        print(x+(w-width(MONO,tabs[i]))/2,98,MONO,tabs[i],sel?WHITE:DIM,bg);
+        if (sel) box(x,103,w,3,HOT);
+    }
+    night_text(451,99,MONO,bank==TONE_EXTRA && kit_error?"KIT ERROR":detail[bank-TONE_SYNTH],
+        bank==TONE_EXTRA && kit_error?HOT:ASH);
+    night_text(760,99,MONO,lock?"LOCK":"MAIN",ASH);
+}
+
+static void pcm_picker(const Machine *m,unsigned tone,unsigned saved,int refresh,unsigned before) {
     static const char *const detail[]={"FORMANT","GLASS FM","XOR SAW","DROP","USER TABLE","SUB KICK","LOGIC FOLD"};
     for (unsigned side=0;side<2;++side) {
         int x=24+427*side,bg=side?NIGHT:BG,fg=side?WHITE:INK,dim=side?ASH:DIM;
-        if (refresh) {
-            box(x,74,380,345,bg);
-            print(x,102,MONO,side?"1 / PCM + ENGINES":"0 / PCM + WAVE",fg,bg);
-            print(x+262,102,MONO,side?(kit_error?"KIT ERROR":kit_factory?"FACTORY":"KIT.BIN"):lock?"LOCK":"MAIN",dim,bg);
-        }
+        if (refresh) box(x,111,380,308,bg);
         for (unsigned row=0;row<tone_rows(2,side);row++) {
             unsigned i=tone_cell(2,side,row);
             if (!refresh && i!=tone && i!=before) continue;
@@ -575,18 +622,37 @@ static void pcm_picker(const Machine *m,unsigned tone,unsigned lock,unsigned sav
             if (!sel) box(x,y,380,1,side?TRACK:LINE);
             print(x+10,y+27,MONO,key,sel?INK:side?AMBER:RED,base);
             if (saved==i) box(x+33,y+16,8,8,text);
-            print(x+54,y+28,TEXT,voices[i],text,base);
+            name_fit(x+54,x+(is_pcm(i)?139:174),y+28,TEXT,voices[i],text,base);
             if (is_pcm(i)) {
                 unsigned slot=i-TONES,n=pcm_length[slot];
                 if ((m->cuts[slot].flags&MIC_CUT) && mic_name[slot][0])
-                    print(x+147,y+27,MONO,mic_name[slot],sel?INK:dim,base);
+                    name_fit(x+147,x+282,y+27,MONO,mic_name[slot],sel?INK:dim,base);
                 else if (kit_factory && !(m->cuts[slot].flags&MIC_CUT))
-                    print(x+147,y+27,MONO,factory_sample[slot],sel?INK:dim,base);
+                    name_fit(x+147,x+282,y+27,MONO,factory_sample[slot],sel?INK:dim,base);
                 if (n) {
                     number(x+326,y+27,MONO,n*1000/22050,1,text,base);
                     print(x+337,y+27,MONO,"MS",text,base);
                 } else print(x+289,y+27,MONO,"EMPTY",sel?INK:dim,base);
             } else print(x+185,y+27,MONO,detail[i-EXTRA],sel?INK:side?AMBER:RED,base);
+        }
+    }
+}
+
+static void factory_picker(unsigned choice,int current,unsigned before,int refresh) {
+    for (unsigned side=0;side<2;++side) {
+        int x=24+427*side,bg=side?NIGHT:BG,fg=side?WHITE:INK;
+        if (refresh) box(x,111,380,308,bg);
+        for (unsigned row=0;row<8;++row) {
+            unsigned i=(choice&~15u)+8*side+row;
+            if (i>=FACTORY_COUNT) break;
+            if (!refresh && i!=choice && i!=before) continue;
+            int y=115+38*row,selected=i==choice;
+            unsigned base=selected?HOT:bg,text=selected?INK:fg;
+            box(x,y,380,35,base);
+            number(x+28,y+26,MONO,i+1,2,selected?INK:side?ASH:DIM,base);
+            if ((int)i==current) box(x+35,y+15,8,8,text);
+            name_fit(x+54,x+239,y+27,TEXT,factory_preset[i].name,text,base);
+            print(x+254,y+26,MONO,voices[factory_preset[i].patch.tone],selected?INK:side?AMBER:DIM,base);
         }
     }
 }
@@ -600,21 +666,22 @@ static void tone_picker(Machine *m,int first) {
     };
     Pattern *pat=current(m);
     unsigned lock=m->tone_target!=TONE_MAIN && (pat->locks&(1u<<m->cursor));
-    unsigned saved=(lock?pat->stored[m->cursor]:pat->live).tone,tone=m->tone_choice;
+    Patch patch=lock?pat->stored[m->cursor]:pat->live;
+    unsigned saved=patch.tone,tone=m->tone_choice;
     static unsigned last;
-    unsigned id=tone|(lock<<5)|(m->model<<6)|(saved<<10)|(m->column5<<15);
+    int signature=m->tone_pick==TONE_FACTORY?factory_match(patch):-1;
+    unsigned id=tone|(lock<<5)|(m->model<<6)|(saved<<10)|(m->column5<<15)|
+        (m->tone_pick<<16)|((unsigned)(signature+1)<<18);
     if (!first && id==last) return;
     unsigned before=last&31;
-    int refresh=first || ((last^id)&~31u) || ((before>=TONES)!=(tone>=TONES));
+    int refresh=first || ((last^id)&~31u) || (m->tone_pick==TONE_FACTORY && (before/16!=tone/16));
     last=id;
-    if (m->tone_pick==2) { pcm_picker(m,tone,lock,saved,refresh,before); return; }
+    if (refresh) tone_tabs(m->tone_pick,lock);
+    if (m->tone_pick==TONE_EXTRA) { pcm_picker(m,tone,saved,refresh,before); return; }
+    if (m->tone_pick==TONE_FACTORY) { factory_picker(tone,signature,before,refresh); return; }
     for (unsigned side=0;side<2;++side) {
         unsigned x=24+427*side,bg=side?NIGHT:BG,fg=side?WHITE:INK,dim=side?ASH:DIM;
-        if (refresh) {
-            box(x,74,380,345,bg);
-            print(x,102,MONO,side?"1 / DRUMS + SYNTH":"0 / SYNTH",fg,bg);
-            if (saved/8==side) print(x+322,102,MONO,lock?"LOCK":"MAIN",dim,bg);
-        }
+        if (refresh) box(x,111,380,308,bg);
         for (unsigned j=0;j<8;++j) {
             unsigned i=8*side+j,y=115+38*j;
             unsigned base=tone==i?HOT:bg,text=tone==i?INK:fg;
@@ -670,7 +737,7 @@ static void scene_row(const Machine *m,const Entry *e) {
         box(x,y,90,62,bg);
         char track[]={'T','1'+t,0};
         print(x+8,y+20,MONO,track,muted?ASH:DIM,bg);
-        print(x+37,y+20,SMALL,voices[m->bank[t][scene->slot[t]].live.tone],muted?ASH:DIM,bg);
+        name_fit(x+37,x+87,y+20,SMALL,voices[m->bank[t][scene->slot[t]].live.tone],muted?ASH:DIM,bg);
         print(x+8,y+51,TEXT,slots[scene->slot[t]],muted?ASH:scene->slot[t]&1?BURNT:INK,bg);
         if (muted) print(x+47,y+50,MONO,"MUT",HOT,bg);
         if (m->track==t) box(x,y,90,4,HOT);
@@ -697,8 +764,8 @@ static void song_view(Machine *m) {
     box(0,70,427,352,BG);
     box(427,70,427,352,NIGHT);
     label(24,102,MONO,"ROW",DIM);
-    label(91,102,SMALL,"SOURCE",DIM);
-    label(162,102,MONO,"BARS",DIM);
+    label(82,102,SMALL,"SOURCE",DIM);
+    label(170,102,MONO,"BARS",DIM);
     int linked=s->length && s->row[s->pos].scene;
     label(239,102,MONO,linked?"SCENE TRACKS":"BARS: SIDE A/B",DIM);
     if (!s->length) {
@@ -1075,7 +1142,7 @@ static void live_song(const Machine *m,int first) {
             if (mute) {
                 if (!first) box(x+34,307,52,28,NIGHT);
                 pad(x,307,m,t,0,muted,1);
-                night_text(x+39,328,MONO,off||!tr.level?"OFF":voices[tone],muted?PAST:WHITE);
+                name_fit(x+39,x+86,328,MONO,off||!tr.level?"OFF":voices[tone],muted?PAST:WHITE,NIGHT);
             }
             if (flip) {
                 if (!first) box(x+34,339,52,28,NIGHT);
@@ -1137,7 +1204,7 @@ static void live_pattern(Machine *m,int first) {
         unsigned ink=cut||!tr.level?PAST:focus?WHITE:ASH;
         if (first || rows[t]!=id) {
             box(24,y,345,32,NIGHT);
-            night_text(313,y+22,MONO,voices[p->live.tone],ink);
+            name_fit(313,370,y+22,MONO,voices[p->live.tone],ink,NIGHT);
             unsigned base=focus?HOT:TRACK;
             box(24,y,34,31,base);
             number(47,y+24,TEXT,t+1,1,focus?NIGHT:WHITE,base);
@@ -1315,7 +1382,9 @@ static void motion_view(Machine *m,int first,enum output out,unsigned vol,unsign
         last_timing=timing;
         box(0,0,WIDTH,65,NIGHT);
         nav(NAV_MOD,title[tab]);
-        night_text(HEADER_CONTEXT_X,HEADER_BASE,MONO,slots[tr.slot],HOT);
+        int context=75+width(TEXT,title[tab])+12;
+        if (context<HEADER_CONTEXT_X) context=HEADER_CONTEXT_X;
+        night_text(context,HEADER_BASE,MONO,slots[tr.slot],HOT);
         if (tr.next!=tr.slot) {
             night_text(231,HEADER_BASE,SMALL,"NEXT",ASH);
             night_text(284,HEADER_BASE,MONO,slots[tr.next],HOT);
@@ -1899,7 +1968,8 @@ void ui_draw(Machine *live,enum output out,unsigned vol,unsigned fault) {
     }
     int stage=(m->playing && !m->studio) || (m->song.ended && out>OFF);
     int arrangement=m->song.mode && !m->studio;
-    unsigned mode=m->studio==PREP?41:stage?(m->fx_page?11:4+m->song.mode):m->tone_pick?8+m->tone_pick:m->scene_pick?(m->scene_pick==2?44:7):
+    unsigned mode=m->studio==PREP?41:stage?(m->fx_page?11:4+m->song.mode):
+        m->tone_pick?(m->tone_pick==TONE_FACTORY?45:8+m->tone_pick):m->scene_pick?(m->scene_pick==2?44:7):
         arrangement && m->song.length && m->song.row[m->song.pos].scene?8:
         arrangement?2+m->bits:m->sound_page?6:1;
     int first=page!=mode || (stage && ((last_header>>23)&1)!=m->song.ended);

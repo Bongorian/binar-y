@@ -327,6 +327,17 @@ static Patch *tone_picker_patch(Machine *m) {
     Pattern *p=current(m);
     return m->tone_target==TONE_MAIN?&p->live:patch_at(p,m->cursor);
 }
+static unsigned install_preset(Machine *m,const Preset *preset,int factory,unsigned target);
+
+static void tone_bank(Machine *m,unsigned bank) {
+    const Patch p=*tone_picker_patch(m);
+    m->tone_pick=bank;
+    if (bank==TONE_FACTORY) {
+        int i=factory_match(p);
+        m->tone_choice=i<0?0:i;
+    } else if (bank==TONE_EXTRA) m->tone_choice=p.tone>=TONES?p.tone:TONES;
+    else m->tone_choice=p.tone<TONES?p.tone:0;
+}
 
 static void tone_open(Machine *m,unsigned target) {
     m->notice=NORMAL;
@@ -334,8 +345,7 @@ static void tone_open(Machine *m,unsigned target) {
     m->tone_track=m->track;
     m->tone_slot=m->tracks[m->track].slot;
     m->tone_step=m->cursor;
-    m->tone_choice=tone_picker_patch(m)->tone;
-    m->tone_pick=1+(m->tone_choice>=TONES);
+    tone_bank(m,tone_picker_patch(m)->tone<TONES?TONE_SYNTH:TONE_EXTRA);
 }
 
 static unsigned pick_tone(Machine *m,uint64_t down) {
@@ -344,15 +354,37 @@ static unsigned pick_tone(Machine *m,uint64_t down) {
         tone_open(m,TONE_CURRENT);
         return 0;
     }
-    if (down==1ull<<SHIFT) {
-        m->tone_pick=3-m->tone_pick;
-        unsigned saved=tone_picker_patch(m)->tone;
-        m->tone_choice=(saved>=TONES)==(m->tone_pick==2)?saved:m->tone_pick==2?TONES:0;
-        return 0;
-    }
     if (down==1ull<<BACK || down==1ull<<ERASE || down==1ull<<V) {
         m->tone_pick=0;
         return down==1ull<<V?1u<<V:0;
+    }
+    if (down==1ull<<C) {
+        if (m->tone_pick==TONE_FACTORY) tone_bank(m,tone_picker_patch(m)->tone<TONES?TONE_SYNTH:TONE_EXTRA);
+        else tone_bank(m,TONE_FACTORY);
+        return 0;
+    }
+    if (down==1ull<<SHIFT) {
+        tone_bank(m,m->tone_pick==TONE_SYNTH?TONE_EXTRA:TONE_SYNTH);
+        return 0;
+    }
+    if (m->tone_pick==TONE_FACTORY) {
+        unsigned i=m->tone_choice;
+        if (down==1ull<<UP || down==1ull<<SPACE_OR_DOWN) {
+            m->tone_choice=(i+(down==1ull<<UP?FACTORY_COUNT-1:1))%FACTORY_COUNT;
+        } else if (down==1ull<<LEFT || down==1ull<<RIGHT) {
+            m->tone_choice=(i+(down==1ull<<LEFT?FACTORY_COUNT-8:8))%FACTORY_COUNT;
+        } else if (down==1ull<<SYMBOL) {
+            if (!m->playing) return 1u<<LISTEN;
+            m->notice=STOP_FIRST;
+        } else if (down==1ull<<ENTER) {
+            if (m->playing && (m->track!=m->tone_track || m->tracks[m->track].slot!=m->tone_slot ||
+                m->cursor!=m->tone_step)) { m->notice=WAIT_BAR; return 0; }
+            if (install_preset(m,&factory_preset[i],1,m->tone_target)==LIB_OK) {
+                m->tone_pick=0;
+                m->field=OCTAVE;
+            } else m->notice=NO_WAVE_SLOT;
+        }
+        return 0;
     }
     unsigned first=m->tone_pick==2?TONES:0;
     unsigned i=m->tone_choice;
@@ -975,8 +1007,19 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
         return 1;
     }
     if (m->tone_pick && (!m->playing || m->studio)) {
-        if (!edge || x%427<24 || x%427>=404 || y<115) return 0;
+        if (!edge) return 0;
+        if (x>=TONE_TAB_X && x<TONE_TAB_X+3*TONE_TAB_DX && y>=TONE_TAB_Y && y<TONE_TAB_Y+TONE_TAB_H) {
+            tone_bank(m,TONE_SYNTH+(x-TONE_TAB_X)/TONE_TAB_DX);
+            return 1;
+        }
+        if (x%427<24 || x%427>=404 || y<115) return 0;
         unsigned row=(y-115)/38;
+        if (m->tone_pick==TONE_FACTORY) {
+            unsigned choice=(m->tone_choice&~15u)+(x/427)*8+row;
+            if (row>=8 || choice>=FACTORY_COUNT) return 0;
+            m->tone_choice=choice;
+            return 2;
+        }
         if (row>=tone_rows(m->tone_pick,x/427)) return 0;
         m->tone_choice=tone_cell(m->tone_pick,x/427,row);
         return 2;
@@ -1337,9 +1380,14 @@ static int voice_touch(Machine *m,unsigned x,unsigned y,int edge) {
             }
             return 0;
         }
-        if (y>=89 && y<116 && local>=VOICE_X+43 && local<VOICE_X+176) {
+        if (y>=89 && y<VOICE_PLOT_TOP && local>=VOICE_X+43 && local<VOICE_X+186) {
             m->field=MODEL;
             pick_tone(m,0);
+            return 1;
+        }
+        if (y>=186 && y<VOICE_Y && local>=VOICE_PRESET_X && local<VOICE_PRESET_X+VOICE_PRESET_W) {
+            tone_open(m,TONE_CURRENT);
+            tone_bank(m,TONE_FACTORY);
             return 1;
         }
         if (y>=186 && y<VOICE_Y && local>=VOICE_X+VOICE_COL &&
@@ -1662,7 +1710,8 @@ void edit(Machine *m,unsigned pressed) {
         if (m->playing) return;
         Pattern *p=current(m);
         m->audition=m->tone_pick?*tone_picker_patch(m):*patch_at(p,m->cursor);
-        if (m->tone_pick) set_tone(&m->audition,m->tone_choice);
+        if (m->tone_pick==TONE_FACTORY) m->audition=factory_preset[m->tone_choice].patch;
+        else if (m->tone_pick) set_tone(&m->audition,m->tone_choice);
         m->audition_note=p->note[m->cursor]?p->note[m->cursor]:1;
         m->audition_tick=0;
         reset_audio(m);
@@ -2098,7 +2147,8 @@ void render(Machine *m,uint32_t *out,unsigned count) {
     }
     if (!out) return;
     if (m->audition_note && m->audition.tone==WTAB)
-        m->voice[0].wave=m->waves[m->audition.color&(WAVES-1)];
+        m->voice[0].wave=m->tone_pick==TONE_FACTORY?factory_waves[m->audition.color&(WAVES-1)]:
+            m->waves[m->audition.color&(WAVES-1)];
     while (count && m->audition_note) {
         int sample;
         if (m->odd) { sample=m->held; m->odd=0; }

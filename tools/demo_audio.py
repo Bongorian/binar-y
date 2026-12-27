@@ -6,19 +6,27 @@ import sys
 import wave
 from zipfile import ZipFile, ZIP_DEFLATED
 
-for name in ('SET','PRESS','RIVET','BREACH','SPLIT'):
+root = Path('build/demos')
+manifest=(root / 'index.txt').read_text()
+for line in manifest.splitlines():
+    name, bpm, bars, frames = line.split()
     raw = Path('build/demos') / (name+'.raw')
     assert sys.byteorder == 'little'
-    assert raw.stat().st_size == (96 if name=='SET' else 32)*75600*4
+    assert raw.stat().st_size == int(frames)*4
     with raw.open('rb') as src, wave.open(str(raw.with_suffix('.wav')), 'wb') as dst:
         dst.setparams((1,2,44100,0,'NONE','not compressed'))
         while block := src.read(4*75600):
             mono = array('h', block)[::2]
-            assert max(mono)>0 and min(mono)<0
+            assert all(-1024<=sample<=1024 for sample in mono)
             dst.writeframesraw(array('h',(v*24 for v in mono)).tobytes())
     raw.unlink()
 
-root = Path('build/demos')
+with ZipFile(root / 'binar-y-demos-wav.zip', 'w', ZIP_DEFLATED) as tracks:
+    tracks.writestr('index.txt', 'Title BPM Bars Frames at 44100 Hz\n'+manifest)
+    for line in manifest.splitlines():
+        name=line.split()[0]
+        tracks.write(root / (name+'.wav'), name+'.wav')
+
 with ZipFile(root / 'binar-y-one-shots.zip', 'w', ZIP_DEFLATED) as kit:
     index = (root / 'kit-index.txt').read_text()
     kit.writestr('README.txt', 'binar-y factory one-shots. Original synthesis from the firmware.\n'

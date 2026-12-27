@@ -152,7 +152,7 @@ static void beat_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
             print(33,y+26,TEXT,key,sel?INK:mute?HOT:ASH,bg);
             if (mute) box(27,y+16,29,3,sel?INK:HOT);
             box(63,y+6,2,23,sel?BURNT:TRACK);
-            print(77,y+26,TEXT,voices[p->live.tone],sel?INK:mute?PAST:WHITE,bg);
+            name_fit(77,162,y+26,TEXT,voices[p->live.tone],sel?INK:mute?PAST:WHITE,bg);
             print(170,y+25,MONO,slots[a],sel?INK:a&1?HOT:WHITE,bg);
             if (a!=b) box(163,y+29,42,3,sel?INK:HOT);
             labels[r]=id;
@@ -240,7 +240,7 @@ static void flow_view(Machine *m,enum output out,unsigned vol,unsigned fault,int
             box(24,y,186,33,bg);
             print(34,y+25,TEXT,key,fg,bg);
             if (muted) box(29,y+15,27,3,sel?INK:HOT);
-            print(73,y+25,TEXT,voices[m->bank[t][slot].live.tone],fg,bg);
+            name_fit(73,159,y+25,TEXT,voices[m->bank[t][slot].live.tone],fg,bg);
             print(166,y+24,MONO,slots[slot],sel?INK:ASH,bg);
             for (unsigned j=0;j<16;j++) {
                 int x=230+31*j;

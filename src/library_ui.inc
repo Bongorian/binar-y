@@ -37,7 +37,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
             const NamedTake *t=&named_takes[j];
             box(LIB_X,y,LIB_W,LIB_ROW_H-2,bg);
             number(64,y+25,MONO,j+1,2,DIM,bg);
-            print(91,y+27,TEXT,t->name[0]?t->name:t->ready?"EMPTY":"--",t->name[0]?INK:DIM,bg);
+            name_fit(91,LIB_X+LIB_W-8,y+27,TEXT,t->name[0]?t->name:t->ready?"EMPTY":"--",t->name[0]?INK:DIM,bg);
         }
         const char *name=named_takes[id].name;
         box(24,424,806,1,TRACK);
@@ -48,7 +48,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
             footer_back(NIGHT,"EXIT");
         } else if (l->mode==LIB_CHOOSE_PC) {
             night_text(454,136,MONO,"LOAD INTO PC SLOT",ASH);
-            night_text(454,196,LARGE,name,WHITE);
+            name_fit(454,830,196,LARGE,name,WHITE,NIGHT);
             for (unsigned i=0;i<PCM_COUNT;++i) {
                 int x=454+47*i,on=i==l->pc_slot;
                 unsigned bg=on?HOT:TRACK;
@@ -61,7 +61,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
             guide(LIB_CANCEL_X,"BACK","CANCEL");
         } else {
             night_text(454,128,MONO,"TAKES.BIN",ASH);
-            night_text(454,194,LARGE,*name?name:"RECORDED TAKES",WHITE);
+            name_fit(454,830,194,*name?LARGE:TEXT,*name?name:"RECORDED TAKES",WHITE,NIGHT);
             night_text(454,246,MONO,*name?"ENT TO CHOOSE PC SLOT":"SAVE A TAKE FROM SAMPLE",ASH);
             const char *notice=l->message==LIB_TAKES_MISSING?"ADD TAKES.BIN":l->message==LIB_MIC_MISSING?
                 "ADD MIC.BIN":l->message==LIB_ERROR?"SD ERROR":l->message==LIB_EMPTY?"EMPTY SLOT":"";
@@ -70,32 +70,24 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
         }
         return;
     }
-    const SongFile *f=song?l->file+id+(demo?9:0):NULL;
-    if (demo) {
-        const char *style[]={"FOUR FLOOR   /   ACID","5 AGAINST 16   /   METAL","HARD SYNC   /   BREAKS","HALF TIME   /   DUB"};
-        for (unsigned j=0;j<4;j++) {
-            int y=LIB_LIST_Y+j*LIB_DEMO_H,sel=j==id,bg=sel?HOT:LINE;
-            box(LIB_X,y,LIB_W,LIB_DEMO_H-4,bg);
-            number(69,y+32,TEXT,j+1,2,sel?INK:HOT,bg);
-            print(94,y+32,TEXT,l->file[9+j].ready?l->file[9+j].name:"NO FILE",INK,bg);
-            print(94,y+59,MONO,style[j],sel?INK:DIM,bg);
-        }
-    } else for (unsigned row=0;row<8;++row) {
+    const SongFile *f=song?l->file+id+(demo?DEMO_FIRST:0):NULL;
+    for (unsigned row=0;row<8;++row) {
         unsigned j=(id&~7u)+row;
         if (j>=library_count(l->page)) break;
         int sel=j==id,y=LIB_LIST_Y+LIB_ROW_H*row,bg=sel?HOT:BG;
-        const char *name=song?l->file[j].name:patch[j].name;
-        int valid=song?l->file[j].ready:factory || l->patch_ready;
+        const SongFile *entry=song?&l->file[j+(demo?DEMO_FIRST:0)]:NULL;
+        const char *name=song?entry->name:patch[j].name;
+        int valid=song?entry->ready:factory || l->patch_ready;
         box(LIB_X,y,LIB_W,LIB_ROW_H-2,bg);
         number(64,y+26,MONO,j+1,2,sel?NIGHT:DIM,bg);
-        print(91,y+28,TEXT,!valid?"--":*name?name:"EMPTY",sel?NIGHT:*name?INK:DIM,bg);
         int c=sel?NIGHT:DIM;
+        const char *model=song?NULL:voices[patch[j].patch.tone];
+        int tail=LIB_X+LIB_W-10;
+        int divide=song?345:tail-8-width(MONO,model);
+        name_fit(91,divide,y+28,TEXT,!valid?(demo?"NO FILE":"--"):*name?name:"EMPTY",sel?NIGHT:*name?INK:DIM,bg);
         if (valid && *name) {
-            if (song) number(384,y+26,MONO,l->file[j].bpm,3,c,bg);
-            else {
-                const char *model=voices[patch[j].patch.tone];
-                print(LIB_X+LIB_W-10-width(MONO,model),y+26,MONO,model,c,bg);
-            }
+            if (song) number(tail,y+26,MONO,entry->bpm,3,c,bg);
+            else print(tail-width(MONO,model),y+26,MONO,model,c,bg);
         }
     }
     box(425,70,1,354,TRACK);
@@ -108,28 +100,31 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
         const char *prompt[]={"","NAME","LOAD SONG","NEW SONG","SAVE AS"};
         night_text(454,118,TEXT,prompt[l->mode],HOT);
         const char *val=l->mode==LIB_NEW?"EMPTY SESSION":l->mode==LIB_LOAD?name:l->text;
-        night_text(454,190,LARGE,val,WHITE);
+        name_fit(454,830,190,l->mode==LIB_NEW?TEXT:LARGE,val,WHITE,NIGHT);
         box(454,210,374,2,TRACK);
         if (l->mode==LIB_NAME) {
             night_text(454,265,MONO,"A-Z   SPACE   DASH",ASH);
             night_text(454,306,MONO,"DEL   ERASE",ASH);
         } else if (l->mode==LIB_REPLACE) {
             night_text(454,263,TEXT,*name?"REPLACE":"EMPTY SLOT",ASH);
-            night_text(454,304,TEXT,name,WHITE);
+            name_fit(454,830,304,TEXT,name,WHITE,NIGHT);
         } else {
             night_text(454,265,TEXT,"REPLACE RAM",WHITE);
             night_text(454,310,MONO,m->changed?"UNSAVED EDITS WILL BE LOST":"SD WORK FILE UNCHANGED",HOT);
         }
     } else if (song) {
+        static const char *const style[DEMO_COUNT]={"HARD TECHNO","ASYMMETRIC METAL","DISTORTED BREAKS","INDUSTRIAL DUB",
+            "PCM / ACID","HALF TIME / SUB","BROKEN ELECTRO","WAVETABLE / SYNC"};
         char file[]="SONG01.BIN";
         file[5]+=(char)id;
-        night_text(454,112,MONO,demo?"DEMO    /    READ ONLY":file,ASH);
-        night_text(454,176,LARGE,!f->ready?"NO FILE":*name?name:"EMPTY",WHITE);
+        night_text(454,112,MONO,demo?"DEMO / READ ONLY":file,ASH);
+        name_fit(454,830,176,LARGE,!f->ready?"NO FILE":*name?name:"EMPTY",WHITE,NIGHT);
+        if (demo && *name) night_text(454,208,MONO,style[id],HOT);
         if (*name) {
             night_text(454,241,MONO,"BPM",ASH);
             number(592,245,TEXT,f->bpm,3,WHITE,NIGHT);
-            night_text(634,241,MONO,"ROWS",ASH);
-            number(807,245,TEXT,f->rows,2,WHITE,NIGHT);
+            night_text(634,241,MONO,"BARS",ASH);
+            number(819,245,TEXT,f->bars,1,WHITE,NIGHT);
             night_text(454,319,MONO,"SCENES",ASH);
             for (unsigned j=0;j<8;j++) {
                 int bg=f->scenes&(1u<<j)?WHITE:TRACK,x=454+47*j;
@@ -140,7 +135,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     } else {
         Patch p=*name?patch[id].patch:*patch_at(current(m),m->cursor);
         night_text(454,115,TEXT,voices[p.tone],WHITE);
-        night_text(624,114,MONO,*name?name:"CURRENT TONE",ASH);
+        name_fit(624,830,114,MONO,*name?name:"CURRENT TONE",ASH,NIGHT);
         const Preset *preview=*name?&patch[id]:NULL;
         Pattern scope={0};
         if (preview) {

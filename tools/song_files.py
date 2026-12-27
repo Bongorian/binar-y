@@ -19,11 +19,14 @@ def named(data,title):
             crc(b,k)
     return b
 
+def demo_names():
+    return tuple(line.split()[0] for line in Path('build/demos/index.txt').read_text().splitlines())
+
 def files(demos=False):
     blank=Path('build/BINAR-Y.BIN').read_bytes()
     for i in range(8):
         yield f'SONG{i+1:02}.BIN',named(blank,'')
-    for i,name in enumerate(('PRESS','RIVET','BREACH','SPLIT')):
+    for i,name in enumerate(demo_names()[1:]):
         yield f'DEMO{i+1:02}.BIN',named(Path('build/demos',name+'.BIN').read_bytes(),name)
     p=bytearray(2048)
     for side in range(4):

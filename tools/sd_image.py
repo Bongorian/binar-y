@@ -1,6 +1,6 @@
 """Create a regular disk image, without privileges, loop mounts, or device access."""
 from pathlib import Path
-from song_files import files as library_files
+from song_files import demo_names, files as library_files
 from mic import bank as mic_bank
 import argparse
 import hashlib, os, struct, subprocess, tempfile, zipfile
@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory(dir='build') as tmp:
         directory=root/'DEMOS'
         directory.mkdir()
         (directory/'EMPTY.BIN').write_bytes((root/'BINAR-Y.BIN').read_bytes())
-        for name in ('SET','PRESS','RIVET','BREACH','SPLIT'):
+        for name in demo_names():
             (directory/(name+'.BIN')).write_bytes((bank.parent/(name+'.BIN')).read_bytes())
         (root/'BINAR-Y.BIN').write_bytes(bank.read_bytes())
         (directory/'README.TXT').write_bytes(Path('docs/demos.md').read_bytes())

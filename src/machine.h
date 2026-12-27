@@ -75,6 +75,9 @@ static inline unsigned voice_row(unsigned engine,unsigned col,unsigned row) {
     return OCTAVE+5*col+row;
 }
 enum { TONE_CURRENT, TONE_MAIN, TONE_STEP };
+enum { TONE_SYNTH=1, TONE_EXTRA, TONE_FACTORY };
+enum { TONE_TAB_X=24, TONE_TAB_Y=76, TONE_TAB_DX=132, TONE_TAB_H=30,
+       VOICE_PRESET_X=102, VOICE_PRESET_W=96 };
 enum { GRID_TONE_X=55, GRID_TONE_W=143, GRID_LOCK_X=61, GRID_LOCK_W=27, GRID_LOCK_Y=3, GRID_LOCK_H=22 };
 typedef struct {
     Entry row[SONG_ROWS];
@@ -82,7 +85,7 @@ typedef struct {
 } Song;
 enum storage_state { RAM_ONLY, SD_OK, SD_RECOVER, SD_FAILED, SD_SAVED, SD_BUSY };
 enum { PREP=2 }; // studio=0 live, 1 sounding pattern, 2 opposite pattern
-enum notice { NORMAL, STOP_FIRST, MUTE_FIRST, COPY_FULL, COPY_OK, SONG_FULL, SONG_EMPTY, NO_CLIP, UNDONE, REDONE, NO_UNDO, AUDITION, NEED_HP, SIDE_BUSY, NO_SCENES, EMPTY_SCENE, UNLINK_FIRST, UNLINKED, NO_SAMPLE, NEED_MIDI, NEED_INPUT, NEED_ENDS, WAIT_BAR };
+enum notice { NORMAL, STOP_FIRST, MUTE_FIRST, COPY_FULL, COPY_OK, SONG_FULL, SONG_EMPTY, NO_CLIP, UNDONE, REDONE, NO_UNDO, AUDITION, NEED_HP, SIDE_BUSY, NO_SCENES, EMPTY_SCENE, UNLINK_FIRST, UNLINKED, NO_SAMPLE, NEED_MIDI, NEED_INPUT, NEED_ENDS, WAIT_BAR, NO_WAVE_SLOT };
 // Zero means inherit for velocity, unset for CC numbers, CC values and
 // program. MIDI 0..127 is stored as 1..128 so an explicit zero survives.
 enum { VELOCITY, AUTO_A, AUTO_B, NUMBER_A, NUMBER_B, PROGRAM, TRANSPOSE, MOTION_FIELDS };
@@ -406,9 +409,9 @@ void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned tick,
 
 // Stopped-only library. The sequencer snapshot never copies this structure.
 enum { FILES_VIEW=1, PATCH_VIEW, FACTORY_VIEW, DEMO_VIEW, SAMPLES_VIEW, LIB_TABS=5,
-       FACTORY_COUNT=31, USER_PRESETS=16 };
+       FACTORY_COUNT=31, USER_PRESETS=16, DEMO_COUNT=8, DEMO_FIRST=9, LIB_FILES=DEMO_FIRST+DEMO_COUNT };
 enum { LIB_X=24, LIB_W=379, LIB_TAB_Y=76, LIB_TAB_H=28, LIB_TAB_DX=71,
-       LIB_LIST_Y=116, LIB_ROW_H=36, LIB_DEMO_H=72, LIB_CANCEL_X=240, LIB_CANCEL_W=130,
+       LIB_LIST_Y=116, LIB_ROW_H=36, LIB_CANCEL_X=240, LIB_CANCEL_W=130,
        LIB_NEW_X=649, LIB_NEW_Y=417, HOME_NEW_X=453, HOME_NEW_Y=242, NEW_SONG_W=172 };
 enum { LIB_BROWSE, LIB_NAME, LIB_LOAD, LIB_NEW, LIB_REPLACE, LIB_CHOOSE_PC };
 enum { LIB_IDLE, LIB_SCAN, LIB_READ, LIB_WRITE, LIB_CLEAR, LIB_SCAN_TAKES, LIB_USE_TAKE };
@@ -422,11 +425,12 @@ typedef struct {
 typedef struct {
     char name[9];
     uint8_t bpm,rows,scenes,ready;
+    uint16_t bars;
 } SongFile;
 typedef struct {
     uint8_t page,index,mode,action,message,typed,patch_ready;
     char text[9];
-    SongFile file[13]; // 0..7 writable, 8 reserved for patches, 9..12 read-only
+    SongFile file[LIB_FILES]; // 0..7 writable, 8 reserved for patches, then read-only demos
     uint8_t quick, home_new, pc_slot;
     Preset user[USER_PRESETS];
 } Library;
@@ -434,9 +438,10 @@ extern Library library;
 extern const uint8_t library_tabs[LIB_TABS];
 extern const Preset factory_preset[FACTORY_COUNT];
 const int8_t *preset_wave(const Preset *p,int factory);
+int factory_match(Patch patch);
 static inline unsigned library_count(unsigned page) {
     return page==FACTORY_VIEW?FACTORY_COUNT:page==PATCH_VIEW?USER_PRESETS:
-        page==SAMPLES_VIEW?TAKE_SLOTS:page==DEMO_VIEW?4:8;
+        page==SAMPLES_VIEW?TAKE_SLOTS:page==DEMO_VIEW?DEMO_COUNT:8;
 }
 void library_new_from_home(void);
 void library_key(Machine *m,uint64_t key);

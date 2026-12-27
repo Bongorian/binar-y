@@ -10,7 +10,7 @@
 |PW-H7800|SH5 系のキー操作と内蔵スピーカー出力を実機で確認。専用 DTB は収録しない|
 |PW-SH4|専用 U-Boot と DTB を生成。ARM エミュレーション試験の対象。SH5 とキー配置および使用可能な編集画面が異なる|
 
-実機確認は開発中の各版で実施しました。v1.0 の出力選択と保存後の復帰は、ホスト試験と ARM エミュレーションで検証しています。ただし、配布カードを挿して純正メニューから binar-y を起動する一連の手順そのものは、v1.0 の実機では未確認です。ARM 試験はファームウェアをメモリへ直接配置して行い、Windows CE 側の試験は起動用の補助アプリを対象としています。
+FORMAT 17 開発版の SD はカードへの書き込みと読み戻しを確認しました。v2.0 のファームウェアは SH4・SH5 の ARM エミュレーション、Windows CE 用の起動補助アプリは別のエミュレーションで検証しています。v2.0 の配布カードを使った実機での起動から演奏までの通し確認は未実施です。
 
 ## Linux ホスト
 
@@ -36,7 +36,7 @@ sha256sum -c binar-y-SD.img.sha256
 |`make`|`build/brain.zImage` と初期保存ファイル|
 |`make check`|ホストでの音源・リズム・保存・画面・入力試験|
 |`make sd`|通常版 `binar-y-SD.img`、連続デモ版 `binar-y-DEMO.img` と各 SHA-256。FAT32 の内容と保存・再読込を検証|
-|`make demos`|`build/demos/` に 4 曲と連続デモを生成|
+|`make demos`|`build/demos/` に 8 曲と連続デモを生成。試聴用の WAV ZIP とワンショットも出力|
 |`make midi`|ホスト用 MIDI 書き出しツール|
 |`make emulate`|ARM 命令と周辺回路モデルを使った試験。Python の unicorn が必要|
 |`make dev-sd`|`binar-y-DEV.img`。USB 診断と RAM 試験用。unicorn が必要|
@@ -69,9 +69,9 @@ sync
 sudo cmp -n "$(stat -c %s binar-y-SD.img)" binar-y-SD.img /dev/sdX
 ```
 
-## 開発版の保存形式
+## v2.0 の保存形式
 
-この開発版は FORMAT 17 の `BINAR-Y.BIN` と `SONG01.BIN`〜`SONG08.BIN`、16枠用の `PATCHES.BIN` を使います。開発版SDイメージに対応する空ファイルが入り、デモ版には新しいデモ曲が入ります。以前のカードの曲とプリセットは、元のイメージで開けるよう保管してください。マイク録音は既存の `TAKES.BIN`、演奏枠は `MIC.BIN` を使います。
+v2.0 は FORMAT 17 の `BINAR-Y.BIN` と `SONG01.BIN`〜`SONG08.BIN`、16枠用の `PATCHES.BIN` を使います。通常版・開発版の作業曲は空です。デモ版の作業曲には SET が入り、各版の LIBRARY から個別の8曲を選べます。以前のカードの曲とプリセットは、元のイメージで開けるよう保管してください。マイク録音は既存の `TAKES.BIN`、演奏枠は `MIC.BIN` を使います。
 
 ## 旧版 FORMAT 16 への移行
 

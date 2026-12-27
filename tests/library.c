@@ -49,19 +49,27 @@ int main(int argc,char **argv) {
     machine_init(&factory);
     if (!m.song.length) assert(!memcmp(m.waves,factory.waves,sizeof m.waves));
     for(unsigned i=0;i<8;i++)assert(library.file[i].ready && !library.file[i].name[0]);
-    const char *titles[]={"PRESS","RIVET","BREACH","SPLIT"};
-    for(unsigned i=0;i<4;i++) {
+    const char *titles[DEMO_COUNT]={"PRESS","RIVET","BREACH","SPLIT","CINDER","BASALT","SHIVER","VOLTAGE"};
+    for(unsigned i=0;i<DEMO_COUNT;i++) {
         scan_files();key(LEFT);assert(library.page==DEMO_VIEW);
         assert(library_touch(&m,LIB_X+8,LIB_TAB_Y+8,1) && library.page==DEMO_VIEW);
-        assert(library_touch(&m,LIB_X+8,LIB_LIST_Y+10+i*LIB_DEMO_H,1) && library.index==i);
-        assert(!strcmp(library.file[9+i].name,titles[i]));
-        Sector *demo=songs[9+i];
-        assert(complete(demo,0) && complete(demo+BANK_SIDE,1));
+        assert(library_touch(&m,LIB_X+8,LIB_LIST_Y+10+i*LIB_ROW_H,1) && library.index==i);
+        assert(!strcmp(library.file[DEMO_FIRST+i].name,titles[i]));
+        assert(library.file[DEMO_FIRST+i].bars>=80);
         key(X);assert(!library.mode);
         library.action=LIB_WRITE;library_io(&m,1);assert(!writes && library.message==LIB_LOCKED);
         scan_files();key(LEFT);library.index=i;key(ENTER);key(ENTER);library_io(&m,1);
-        assert(!m.home && m.song.length==8 && m.scenes.used==3 && !writes);
+        assert(!m.home && m.song.length==12 && m.scenes.used==255 && !writes);
+        if (i==0) assert(factory_match(m.bank[0][0].live)==0 && factory_match(m.bank[4][0].live)==1);
+        assert(complete(demo_cache,0) && complete(demo_cache+BANK_SIDE,1));
     }
+    scan_files(); key(LEFT); library.index=DEMO_COUNT-1;
+    unsigned last_demo=DEMO_FIRST+DEMO_COUNT-1;
+    unsigned byte=512*book_lba[last_demo][34]+71;
+    disk[byte]^=1;
+    key(ENTER); key(ENTER); library_io(&m,1);
+    assert(m.home && !writes && library.message==LIB_ERROR);
+    disk[byte]^=1;
     m.home=1;library=(Library){.page=FILES_VIEW,.quick=1,.action=LIB_SCAN};
     library_io(&m,1);assert(library.mode==LIB_NAME && library.index==0);
     key(BACK);scan_files();
@@ -196,6 +204,6 @@ int main(int argc,char **argv) {
     read_mics();
     assert(!strcmp(mic_name[0],"SNAP"));
     puts("TAKES.BIN: multiple names, incomplete replacement recovery, PC selection and persisted name OK");
-    puts("Four protected demos, quick name, RAM-only handoff and damaged transfer rejection OK");
+    puts("Eight protected demos, quick name, RAM-only handoff and damaged transfer rejection OK");
     puts("Library: named song, torn commit, new/load, device calibration, preset reuse, stale media and work file isolation OK");
 }

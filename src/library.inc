@@ -26,6 +26,13 @@ const int8_t *preset_wave(const Preset *p,int factory) {
     return factory?factory_waves[p->patch.color&(WAVES-1)]:p->wave;
 }
 
+int factory_match(Patch p) {
+    uint64_t id=patch_id(p);
+    for (unsigned i=0;i<FACTORY_COUNT;++i)
+        if (patch_id(factory_preset[i].patch)==id) return i;
+    return -1;
+}
+
 static int preset_wave_slot(const Machine *m,const int8_t *wave) {
     for (unsigned i=0;i<WAVES;++i) {
         unsigned j=0;
@@ -42,6 +49,28 @@ static int preset_wave_slot(const Machine *m,const int8_t *wave) {
         }
     for (unsigned i=0;i<WAVES;++i) if (!(used&(1u<<i))) return i;
     return -1;
+}
+
+static unsigned install_preset(Machine *m,const Preset *preset,int factory,unsigned target) {
+    Patch patch=preset->patch;
+    if (is_pcm(patch.tone) && !pcm_length[patch.tone-TONES]) return LIB_PCM;
+    const int8_t *wave=preset_wave(preset,factory);
+    if (wave) {
+        int slot=preset_wave_slot(m,wave);
+        if (slot<0) return LIB_WAVE_FULL;
+        __builtin_memcpy(m->waves[slot],wave,WAVE_POINTS);
+        patch.color=slot;
+    }
+    snapshot(&m->undo,m,m->track);
+    Pattern *p=current(m);
+    unsigned step=m->cursor;
+    if (target==TONE_STEP && p->note[step]) p->locks|=1u<<step;
+    *(target==TONE_MAIN?&p->live:patch_at(p,step))=patch;
+    p->motion.filter=preset->filter;
+    p->motion.mod[CUTOFF][step]=preset->cutoff;
+    p->motion.mod[RESONANCE][step]=preset->resonance;
+    m->history=m->changed=1;
+    return LIB_OK;
 }
 
 static char title_char(uint64_t key) {
@@ -61,7 +90,7 @@ static void library_tab(Library *l,unsigned page) {
     if (page==SAMPLES_VIEW) {
         l->index=0;
         l->action=LIB_SCAN_TAKES;
-    } else if (page==DEMO_VIEW) l->index&=3;
+    } else if (page==DEMO_VIEW) l->index&=DEMO_COUNT-1;
     else if (l->page==SAMPLES_VIEW || l->index>=library_count(page)) l->index=0;
     l->page=page;
 }
@@ -136,7 +165,7 @@ void library_key(Machine *m,uint64_t key) {
     }
     if (l->page==DEMO_VIEW) {
         if (key==BUTTON(ENTER)) {
-            if (i<4 && l->file[9+i].ready && l->file[9+i].name[0]) l->mode=LIB_LOAD;
+            if (i<DEMO_COUNT && l->file[DEMO_FIRST+i].ready && l->file[DEMO_FIRST+i].name[0]) l->mode=LIB_LOAD;
             else l->message=LIB_NOSD;
         }
         return;
@@ -163,24 +192,8 @@ void library_key(Machine *m,uint64_t key) {
     } else if (key==BUTTON(ENTER)) {
         if (!*name) { l->message=LIB_EMPTY; return; }
         if (song) { l->mode=LIB_LOAD; return; }
-        if (is_pcm(p->patch.tone) && !pcm_length[p->patch.tone-TONES]) {
-            l->message=LIB_PCM; return;
-        }
-        Patch patch=p->patch;
-        const int8_t *wave=preset_wave(p,l->page==FACTORY_VIEW);
-        if (wave) {
-            int slot=preset_wave_slot(m,wave);
-            if (slot<0) { l->message=LIB_WAVE_FULL; return; }
-            __builtin_memcpy(m->waves[slot],wave,WAVE_POINTS);
-            patch.color=slot;
-        }
-        snapshot(&m->undo,m,m->track);
-        Pattern *target=current(m);
-        *patch_at(target,m->cursor)=patch;
-        target->motion.filter=p->filter;
-        target->motion.mod[CUTOFF][m->cursor]=p->cutoff;
-        target->motion.mod[RESONANCE][m->cursor]=p->resonance;
-        m->history=m->changed=1;
+        l->message=install_preset(m,p,l->page==FACTORY_VIEW,TONE_CURRENT);
+        if (l->message!=LIB_OK) return;
         m->home=m->song.mode=m->bits=0;
         m->sound_page=1;
         m->engine_panel=0;
@@ -213,7 +226,7 @@ int library_touch(Machine *m,unsigned x,unsigned y,int edge) {
         unsigned tab=bound((x-LIB_X)/LIB_TAB_DX,0,LIB_TABS-1);
         library_tab(l,library_tabs[tab]);
     } else if (y>=LIB_LIST_Y && y<LIB_LIST_Y+8*LIB_ROW_H) {
-        unsigned i=(l->index&~7u)+(y-LIB_LIST_Y)/(l->page==DEMO_VIEW?LIB_DEMO_H:LIB_ROW_H);
+        unsigned i=(l->index&~7u)+(y-LIB_LIST_Y)/LIB_ROW_H;
         if (i>=library_count(l->page)) return 0;
         l->index=i;
     } else return 0;
