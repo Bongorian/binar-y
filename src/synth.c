@@ -22,7 +22,7 @@ static int limit(int x, int max) {
 }
 
 void voice_reset(Voice *v) {
-    v->color=v->backwards=0;
+    v->color=v->backwards=v->shape=0;
     v->phase=v->mod=v->left=v->tail_note=v->pos=0;
     v->dc=v->held=v->feedback=v->low=0;
     v->noise=0x91c4571u;
@@ -82,10 +82,35 @@ static inline int table_point(Voice *v,uint32_t d) {
     return (a+(((b-a)*(int)f)>>16))*16;
 }
 
+#include "drums.inc"
+
+static inline int logic_point(Voice *v,uint32_t d) {
+    // Two taps of a single phase register create the upper harmonics.
+    // The triangle underneath keeps the note centred as COLOR changes.
+    v->phase+=d;
+    uint32_t edges=v->phase^(v->phase<<(3+(v->color>>2)));
+    int grit=(int)(edges>>21)-1024;
+    return (triangle(v->phase)*3>>2)+((grit*(6+(v->color>>1)))>>4);
+}
+
+static inline unsigned attack_curve(unsigned shape,unsigned tick) {
+    unsigned rate=16-(shape>>4);
+    if (tick>262144) return 32768;
+    unsigned attack=(tick*rate*rate)>>3;
+    return attack<32768?attack:32768;
+}
+
+static inline int wavefold(int x,unsigned depth) {
+    // Fold an amplified copy and blend it with the centre waveform.
+    int folded=triangle((uint32_t)(x*(12+(int)depth*4))*65536u+0x40000000u);
+    return x+((folded-x)*(int)depth>>4);
+}
+
+// The engine supplies an unscaled point and an optional native envelope.
+// CRUSH, DC rejection and gate shaping are common to all generated tones.
 static inline __attribute__((always_inline))
-int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned tick,unsigned remaining) {
+int source_point(Voice *v,unsigned tone,int drive,uint32_t d,unsigned tick,unsigned *level) {
     int x;
-    unsigned level=32768;
     switch (tone) {
     case VOW: {
         // Sweep two phase-locked formants against the stable carrier.
@@ -102,7 +127,7 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         int hit=(round_wave(v->mod)*(int)v->sweep)>>16;
         v->sweep-=(v->sweep+511)>>9;
         x=round_wave(v->phase+(uint32_t)(hit*(drive+1))*32768u);
-        level=(600000-tick)>>4;
+        *level=(600000-tick)>>4;
         break;
     }
     case RAZR:
@@ -115,7 +140,7 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         v->mod+=d*2+(d>>4);
         v->sweep-=(v->sweep+255)>>8;
         x=round_wave(v->phase)+(triangle(v->mod)>>1);
-        level=8192+(v->sweep>>1);
+        *level=8192+(v->sweep>>1);
         break;
     case WTAB:
         x=table_point(v,d);
@@ -207,63 +232,12 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         x+=((v->phase^v->mod)>>31)?320:-320;
         break;
     }
-    case KICK: {
-        // A beater mode at 7.5x dies in the first few milliseconds.
-        // Keep the pitched shell and its original tail at the same level.
-        unsigned rate=d-(d>>3)+((d>>13)*v->sweep);
-        v->phase+=rate;
-        v->mod+=7*d+(d>>1);
-        int hit=(triangle(v->mod)*(int)v->sweep)>>16;
-        int bite=hit*(drive+2);
-        v->sweep-=(v->sweep+63)>>6;
-        x=round_wave(v->phase+(uint32_t)bite*16384u);
-        x+=bite>>5;
-        x+=((x>0?1024:-1024)*v->color)>>3;
-        x+=triangle(2*v->phase+0x40000000u)>>2;
-        level=32768-(tick>>5);
+    case KICK: case SNAR: case CLAP: case HAT: case DEEP:
+        x=drum_point(v,tone,drive,d,tick,level);
         break;
-    }
-    case SNAR: {
-        // Two non-harmonic shell modes underneath band-limited snare wires.
-        v->phase+=3*d+(d>>17)*v->sweep;
-        v->mod+=5*d+(d>>3);
-        int noise=white(v);
-        v->low+=(noise-v->low)>>1;
-        v->feedback+=(v->low-v->feedback)>>3;
-        int snap=((v->low-v->feedback)*(int)v->sweep)>>15;
-        v->sweep-=(v->sweep+511)>>9;
-        x=(round_wave(v->phase)>>1)+(triangle(v->mod)>>2)+snap*2;
-        level=(600000-tick)>>4;
+    case GRIT:
+        x=logic_point(v,d);
         break;
-    }
-    case CLAP: {
-        // Three noise attacks 256 samples apart, then a diffuse tail.
-        v->phase+=d*4;
-        int n=white(v);
-        x=(n-v->feedback)+((v->phase>>31)?320:-320);
-        v->feedback=n;
-        if (v->mod<512) level=32768-((v->mod++&255)<<7);
-        else {
-            level=v->sweep>>1;
-            v->sweep-=(v->sweep+511)>>9;
-        }
-        break;
-    }
-    case HAT: {
-        // High-passed noise plus inharmonic pulse edges.
-        v->phase+=23*d;
-        v->mod+=17*d+(d>>1);
-        int n=white(v);
-        // Cross two additional pulse edges into the differentiator.
-        unsigned edge=(v->phase*3u)^(v->mod*5u);
-        int metal=(v->phase^v->mod)>>31?704:-704;
-        metal+=(edge>>31)?320:-320;
-        x=((n-v->feedback)>>1)+metal+(((n-metal)*v->color)>>4);
-        v->feedback=n;
-        level=v->sweep>>1;
-        v->sweep-=(v->sweep+255)>>8;
-        break;
-    }
     case ACID: {
         // Swept state-variable low pass. Bound both states for live edits.
         v->phase+=d;
@@ -295,7 +269,7 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         int pm=triangle(v->mod)*(int)v->sweep;
         x=round_wave(v->phase+((uint32_t)pm<<3));
         v->sweep-=(v->sweep+255)>>8;
-        level=(600000-tick)>>4;
+        *level=(600000-tick)>>4;
         break;
     }
     case ZAP:
@@ -303,7 +277,7 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         v->phase+=(d>>1)+(d>>12)*v->sweep;
         v->sweep-=(v->sweep+255)>>8;
         x=triangle(v->phase*2u) + ((int)(v->phase>>21)-1024);
-        level=(600000-tick)>>4;
+        *level=(600000-tick)>>4;
         break;
     default: {
         // Phase-distorted tri core, flanked by opposite saw detunes.
@@ -316,14 +290,24 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
         break;
     }
     }
+    return x;
+}
+
+static inline __attribute__((always_inline))
+int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned tick,unsigned remaining) {
+    unsigned level=32768;
+    int x=source_point(v,tone,drive,d,tick,&level);
     // Symmetric saturation, then sample-and-hold with reduced resolution.
-    int bass=tone==KICK || tone==SUB || tone==REES || tone==BITE;
+    int bass=is_kick(tone) || tone==SUB || tone==REES || tone==BITE || tone==GRIT;
     if (tone==SUB && v->color) {
         int mag=(((x<0?-x:x)*(4+(drive>>2)))>>2);
         if (mag>1280) mag=1280+((mag-1280)*3>>3);
         x=x<0?-mag:mag;
         x=limit(x,2047);
-    } else x=limit((x*(4+(bass?drive>>1:drive*2)))>>2,2047);
+    } else if (tone==DEEP) x=limit(x,2047);
+    else x=limit((x*(4+(bass?drive>>1:drive*2)))>>2,2047);
+    unsigned fold=v->shape&15;
+    if (fold) x=wavefold(x,fold);
     if (!v->left || v->left>crush) {
         unsigned shift=crush>>1;
         int mask=(1<<shift)-1;
@@ -335,7 +319,8 @@ int point(Voice *v,unsigned tone,int drive,unsigned crush,uint32_t d,unsigned ti
     unsigned shift=bass?9:8;
     v->dc+=v->held-(v->dc>>shift);
     x=limit(v->held-(v->dc>>shift),2048);
-    unsigned attack=(tone>=KICK && tone<=HAT)?tick*8:tone==SUB && v->color?tick*4:tick;
+    unsigned attack=v->shape>>4?attack_curve(v->shape,tick):
+        is_drum(tone)?tick*8:tone==SUB && v->color?tick*4:tick;
     // Preserve short ratchet attacks even at the minimum gate. The
     // instrument's own decay and pitch sweep keep their original speed.
     attack<<=v->ramp;
@@ -367,6 +352,7 @@ int pcm_point(Voice *v,Patch p,unsigned rate,unsigned tick,unsigned end) {
         int a=data[at],b=idx+1<len?data[v->backwards?at-1:at+1]:0;
         int x=a+(((b-a)*(int)((v->pos>>8)&255))>>8);
         v->held=limit((x*(4+p.drive))>>7,1024);
+        if (p.shape&15) v->held=wavefold(v->held*2,p.shape&15)>>1;
         v->left=p.crush;
     } else --v->left;
     v->pos+=rate;
@@ -374,12 +360,14 @@ int pcm_point(Voice *v,Patch p,unsigned rate,unsigned tick,unsigned end) {
     if (len-idx<32) x=(x*(int)(len-idx))>>5;
     unsigned fade=14-v->ramp;
     if (end-tick<(1u<<fade)) x=(x*(int)(end-tick))>>fade;
+    if (p.shape>>4) x=(x*(int)attack_curve(p.shape,tick))>>15;
     if (v->decay && end!=UINT32_MAX) x=(x*(int)decay_scale(v->decay,tick,end))>>8;
     return x;
 }
 
 int synth(Voice *v,const Patch *p,unsigned note,unsigned tick) {
     v->decay=p->decay;
+    v->shape=p->shape;
     if (!v->color) v->color=p->color;
     unsigned end=75000u*gate_units(*p);
     if (tick>=end && (!is_pcm(p->tone) || p->gate)) return 0;
@@ -514,6 +502,7 @@ HOT_LOOP void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned
     Voice local=m->voice[track];
     Voice *v=&local;
     v->decay=p.decay;
+    v->shape=p.shape;
     if (voice_engine(p.tone)==ENGINE_WAVETABLE) v->wave=m->waves[p.color&(WAVES-1)];
     unsigned stride=2*m->bpm,clock=m->step*STEP_TICKS+h->origin+tick;
     unsigned end=h->gate_unit*gate_units(p);
@@ -547,17 +536,22 @@ HOT_LOOP void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned
 // Original mono one-shots generated once at boot, then played through
 // exactly the same interpolator, gate and reverse paths as user samples.
 int kit_factory;
+const char *const factory_sample[PCM_COUNT]={"SUB KIK","SNARE","CLAP","METAL","PUNCH","ACID","PULSE","REESE"};
 void factory_kit(void) {
-    static const uint8_t tones[]={KICK,SNAR,CLAP,HAT,BELL,PING,WIRE,RAZR};
-    static const uint8_t notes[]={1,5,7,10,9,3,2,6};
+    static const struct { Patch p; uint16_t frames; uint8_t note; } shots[PCM_COUNT]={
+        {{DEEP,1,3,0,0,0,13,0},7424,1}, {{SNAR,1,4,0,0,0,0,0},4352,4},
+        {{CLAP,1,5,0,0,0,0,0},4608,3},  {{HAT,2,4,0,0,1,2,0},1536,7},
+        {{KICK,0,6,0,0,6,2,0},4864,5},  {{ACID,1,7,0,0,3,12,0},6144,1},
+        {{BITE,0,5,0,0,4,5,0},5632,1},  {{REES,0,5,0,0,2,9,0},6144,1},
+    };
     for (unsigned i=0;i<PCM_COUNT;i++) {
         Voice v;
         voice_reset(&v);
-        Patch p={tones[i],i==3?2:i==0?0:1,6,0,0,0,0};
-        unsigned n=i==3?1024:4096;
+        unsigned n=shots[i].frames,stride=599999/n;
         for (unsigned j=0;j<n;j++) {
-            int x=synth(&v,&p,notes[i],j*144);
-            pcm_data[i][j]=(int16_t)((x*(int)(n-j)*6)>>10);
+            int x=synth(&v,&shots[i].p,shots[i].note,j*stride)*24;
+            if (n-j<256) x=(x*(int)(n-j))>>8;
+            pcm_data[i][j]=x;
         }
         pcm_length[i]=n;
     }

@@ -87,7 +87,7 @@ void machine_init(Machine *m) {
         m->routing.channel[t]=t;
         m->tracks[t].level=16;
         for (unsigned i=0;i<SLOTS;++i)
-            m->bank[t][i].live=(Patch){RASP,0,6,2,0,0,0};
+            m->bank[t][i].live=(Patch){RASP,0,6,2,0,0,0,0};
         voice_reset(&m->voice[t]);
     }
 }
@@ -356,16 +356,22 @@ static unsigned pick_tone(Machine *m,uint64_t down) {
     }
     unsigned first=m->tone_pick==2?TONES:0;
     unsigned i=m->tone_choice;
-    unsigned side=i>=EXTRA?(i==WTAB?0:(i-EXTRA)/2):first?(i-first)/4:i/8;
-    unsigned row=i>=EXTRA?(i==WTAB?6:4+(i&1)):first?(i-first)%4:i%8;
-    unsigned rows=first?7-side:8;
-    if (down==1ull<<UP || down==1ull<<SPACE_OR_DOWN) {
-        unsigned step=down==1ull<<UP?rows-1:1;
-        m->tone_choice=tone_cell(m->tone_pick,side,(row+step)%rows);
-        return 0;
-    }
-    if (down==1ull<<LEFT || down==1ull<<RIGHT) {
-        m->tone_choice=tone_cell(m->tone_pick,side^1,side==0 && row==6 && first?5:row);
+    if (down==(1ull<<UP) || down==(1ull<<SPACE_OR_DOWN) || down==(1ull<<LEFT) || down==(1ull<<RIGHT)) {
+        for (unsigned side=0;side<2;++side) {
+            unsigned rows=tone_rows(m->tone_pick,side);
+            for (unsigned row=0;row<rows;++row) {
+                if (i!=tone_cell(m->tone_pick,side,row)) continue;
+                if (down==(1ull<<UP)) row=(row+rows-1)%rows;
+                else if (down==(1ull<<SPACE_OR_DOWN)) row=(row+1)%rows;
+                else {
+                    side^=1;
+                    unsigned last=tone_rows(m->tone_pick,side)-1;
+                    if (row>last) row=last;
+                }
+                m->tone_choice=tone_cell(m->tone_pick,side,row);
+                return 0;
+            }
+        }
         return 0;
     }
     if (down==1ull<<SYMBOL) {
@@ -634,7 +640,7 @@ static unsigned motion_key(Machine *m,uint64_t k) {
 static void reset_audio(Machine *m);
 static void wave_audition(Machine *m) {
     if (m->playing) return;
-    m->audition=(Patch){WTAB,1,6,0,0,0,m->wave_no};
+    m->audition=(Patch){WTAB,1,6,0,0,0,m->wave_no,0};
     m->audition_note=5;
     m->audition_tick=0;
     reset_audio(m);
@@ -692,6 +698,19 @@ static void voice_sample(Machine *m) {
     sample_open(m,is_pcm(tone)?tone-TONES:0);
 }
 
+static void voice_engine_panel(Machine *m) {
+    m->engine_panel^=1;
+    m->field=VCOLOR;
+    m->voice_drag.field=0;
+}
+
+static void voice_field_step(Machine *m,int back) {
+    do {
+        m->field=(m->field+(back?FIELDS-1:1))%FIELDS;
+    } while ((m->engine_panel && m->field>=VTYPE && m->field<=LEVEL) ||
+             (!m->engine_panel && m->field>=VATTACK));
+}
+
 // Consume pads before forwarding transport / hardware actions. This runs
 // once per debounced edge, never inside the sample loop or undo snapshots.
 unsigned stage_input(Machine *m,uint64_t down) {
@@ -705,8 +724,9 @@ unsigned stage_input(Machine *m,uint64_t down) {
     }
     if (m->sound_page && !m->tone_pick && !m->scene_pick && !m->route_page &&
         (!m->playing || m->studio)) {
+        if (down==(1ull<<Q)) { voice_engine_panel(m); return 0; }
         if (down==(1ull<<UP) || (m->model==5 && down==(1ull<<SPACE_OR_DOWN))) {
-            m->field=(m->field+(m->model==5 && down==(1ull<<UP)?FIELDS-1:1))%FIELDS;
+            voice_field_step(m,m->model==5 && down==(1ull<<UP));
             return 0;
         }
         if (down==(1ull<<LEFT)) return 1u<<E;
@@ -956,8 +976,8 @@ int stage_touch(Machine *m,unsigned x,unsigned y,int edge) {
     }
     if (m->tone_pick && (!m->playing || m->studio)) {
         if (!edge || x%427<24 || x%427>=404 || y<115) return 0;
-        unsigned row=(y-115)/(m->tone_pick==2?43:38);
-        if (row>=(m->tone_pick==2?(x/427?6u:7u):8u)) return 0;
+        unsigned row=(y-115)/38;
+        if (row>=tone_rows(m->tone_pick,x/427)) return 0;
         m->tone_choice=tone_cell(m->tone_pick,x/427,row);
         return 2;
     }
@@ -1288,6 +1308,11 @@ static void adjust(Patch *p,unsigned field,int delta) {
     *values[field]=field==GATE?n%8:n;
 }
 
+static void shape_set(Patch *p,unsigned field,unsigned value) {
+    unsigned shift=field==VATTACK?4:0;
+    p->shape=(p->shape&~(15u<<shift))|(value<<shift);
+}
+
 static int voice_touch(Machine *m,unsigned x,unsigned y,int edge) {
     Track *tr=&m->tracks[m->track];
     unsigned side=x/VOICE_SIDE,local=x%VOICE_SIDE;
@@ -1317,6 +1342,11 @@ static int voice_touch(Machine *m,unsigned x,unsigned y,int edge) {
             pick_tone(m,0);
             return 1;
         }
+        if (y>=186 && y<VOICE_Y && local>=VOICE_X+VOICE_COL &&
+            local<VOICE_X+VOICE_COL+VOICE_ROW_W) {
+            voice_engine_panel(m);
+            return 1;
+        }
         unsigned field=FIELDS;
         if (y>=VOICE_PLOT_TOP && y<VOICE_PLOT_END && local>=VOICE_X && local<VOICE_X+VOICE_W) {
             if (p->tone==WTAB) { edit(m,1u<<ENTER); return 1; }
@@ -1326,7 +1356,8 @@ static int voice_touch(Machine *m,unsigned x,unsigned y,int edge) {
             unsigned col=local>=VOICE_X+VOICE_COL;
             unsigned offset=local-VOICE_X-col*VOICE_COL;
             if (offset>=VOICE_ROW_W || (y-VOICE_Y)%VOICE_DY>=35) return 0;
-            field=OCTAVE+5*col+(y-VOICE_Y)/VOICE_DY;
+            field=voice_row(m->engine_panel,col,(y-VOICE_Y)/VOICE_DY);
+            if (field==FIELDS) return 0;
             m->field=field;
             if ((y-VOICE_Y)%VOICE_DY<18) return 1;
         } else return 0;
@@ -1345,6 +1376,19 @@ static int voice_touch(Machine *m,unsigned x,unsigned y,int edge) {
     if (field==VTYPE) m->voice_drag.field=0; // TYPE is tap-only.
     int px=(int)x-VOICE_X-VOICE_SIDE*(tr->slot&1);
     if (field!=FIELDS) px-=VOICE_SLIDER_X+(field>=VCOLOR?VOICE_COL:0);
+    if (field==VATTACK || field==VFOLD) {
+        unsigned n=(bound(px,0,VOICE_SLIDER_W)*15+VOICE_SLIDER_W/2)/VOICE_SLIDER_W;
+        unsigned old=field==VATTACK?p->shape>>4:p->shape&15;
+        if (n!=old) {
+            if (!m->voice_drag.dirty) {
+                snapshot(&m->undo,m,m->track);
+                m->voice_drag.dirty=1;
+            }
+            shape_set(p,field,n);
+            m->history=m->changed=1;
+        }
+        return 1;
+    }
     uint8_t *values[]={&p->tone,&p->octave,&p->gate,&p->drive,&p->crush,&p->decay,&p->color,
         &pat->motion.filter,&pat->motion.mod[CUTOFF][m->cursor],&pat->motion.mod[RESONANCE][m->cursor],&tr->level};
     const unsigned limit[]={0,2,8,15,max_crush(p->tone),15,p->tone==WTAB?WAVES-1:15,3,127,127,16};
@@ -1416,7 +1460,7 @@ static void change(Machine *m,unsigned pressed) {
     if (pressed==(1u<<UP)) { duplicate(m); return; }
     if (pressed==(1u<<LEFT) || pressed==(1u<<RIGHT)) {
         if (sound) {
-            m->field=(m->field+(pressed==(1u<<LEFT)?FIELDS-1:1))%FIELDS;
+            voice_field_step(m,pressed==(1u<<LEFT));
             return;
         }
         m->tracks[m->track].next=(m->tracks[m->track].next+(pressed==(1u<<LEFT)?SLOTS-1:1))%SLOTS;
@@ -1537,6 +1581,9 @@ static void change(Machine *m,unsigned pressed) {
             edit_mod(mo,lane,m->cursor,(pressed==1u<<G || pressed==1u<<H)?delta*2:delta,0);
             if (mo->mod[lane][m->cursor]!=before || mo->filter!=before_filter)
                 m->changed=1;
+        } else if (sound && (m->field==VATTACK || m->field==VFOLD)) {
+            int value=m->field==VATTACK?p->shape>>4:p->shape&15;
+            shape_set(p,m->field,bound(value+delta,0,15));
         } else if (sound) adjust(p,m->field,delta);
         else if (*v) *v=1+(*v-1+12+delta)%12;
         else *v=delta<0?12:1;
@@ -1948,7 +1995,7 @@ static void mix_span(Machine *m,uint32_t *out,unsigned n) {
         unsigned keep=0;
         for (unsigned t=0;t<TRACKS;++t) {
             const Playhead *h=&m->head[t];
-            if (patch_at(sounding(m,t),h->index==16?0:h->source)->tone==KICK)
+            if (is_kick(patch_at(sounding(m,t),h->index==16?0:h->source)->tone))
                 keep|=1u<<t;
         }
         cuts|=(keep?~keep:254u);

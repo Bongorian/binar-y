@@ -85,17 +85,17 @@ class Card:
         assert self.writes==list(range(FILE+95,FILE+47,-1))
         data=self.sectors[FILE+48]
         assert zlib.crc32(data[:508])==int.from_bytes(data[508:],'little')
-        assert data[8]==16
+        assert data[8]==17
         return data
 
     def check(self):
         data=self.saved_header()
         assert list(data[368:374])==[2,1,4,255,4,253] and data[7]==16
         motion=self.sectors[FILE+56]
-        assert motion[8]==16 and motion[16]==96 and motion[32]==65 and motion[64]==75
+        assert motion[8]==17 and motion[16]==96 and motion[32]==65 and motion[64]==75
         assert motion[16:138]==motion[138:260]
         rhythm=self.sectors[FILE+72]
         assert rhythm[16:22]==bytes([13,13,0,0,0,1])
         assert rhythm[16:67]==rhythm[67:118]
         assert data[11]==129 and data[12]==1
-        assert data[16:60]==data[60:104] and data[18]==255 and data[28:30]!=bytes([255,255]) and data[20]&15==1
+        assert data[16:60]==data[60:104] and data[18:20]==bytes(2) and data[28:30]!=bytes([255,255]) and data[20]&15==1

@@ -82,10 +82,10 @@ int main(void) {
     assert(!request_save(&a,0) && a.notice==MUTE_FIRST && !writes);
     for (int i=0;i<SLOTS;++i) {
         Pattern *p=&a.bank[0][i];
-        p->live=(Patch){i+8,i%3,15-i,i,7-i,i%16,(i*3)%16};
+        p->live=(Patch){i+8,i%3,15-i,i,7-i,i%16,(i*3)%16,0};
         p->locks=i%2?0xa55a:0x5aa5;
         for (int j=0;j<16;++j) {
-            if (p->locks&(1u<<j)) p->stored[j]=(Patch){j,j%3,j,15-j,(j+i)%8,(j+i)%16,(j*5+i)%16};
+            if (p->locks&(1u<<j)) p->stored[j]=(Patch){j,j%3,j,15-j,(j+i)%8,(j+i)%16,(j*5+i)%16,0};
             p->note[j]=(i+j)%12+1;
         }
     }
@@ -156,21 +156,28 @@ int main(void) {
     save(&b);
     assert(boot().bpm==100 && boot().storage==SD_OK);
     puts("8 tracks, 64 patterns, 1024 steps, patches, locks, BPM, selected slot, alternate copies and recovery OK");
-    // FORMAT 15: a version-14 sector or a dirty extension tail rejects
-    // only its own generation; the other copy still loads.
-    for (int mode=0;mode<2;++mode) {
+    // The model page round-trips live patches and locked steps. A dirty
+    // tail, an unknown ID or a stale version invalidates only its own side.
+    for (int mode=0;mode<3;++mode) {
         setup();
         a=boot();
-        a.bank[3][5].live.decay=9; a.bank[3][5].live.color=4;
+        Pattern *p=&a.bank[3][5];
+        p->live=(Patch){DEEP,1,6,0,0,9,8,0};
+        p->note[9]=4; p->locks=1u<<9;
+        p->stored[9]=(Patch){GRIT,0,4,8,0,2,15,0};
         save(&a);
+        b=boot();
+        assert(b.storage==SD_OK && !memcmp(p,&b.bank[3][5],sizeof *p));
         uint8_t *x=media[A0+2*(BANK_SIDE+4*TRACKS+3)].data;
-        if (mode) x[200]=1; else x[8]=14;
+        if (mode==0) x[8]=16;
+        if (mode==1) x[490]=1;
+        if (mode==2) x[HEADER+5*META_STRIDE+10*PATCH_META]=MODELS;
         put32(x+508,checksum(x));
         b=boot();
         assert(b.storage==SD_RECOVER && !b.bank[3][5].live.decay);
     }
-    puts("FORMAT 15 extension round trip and generation rejection OK");
-    // FORMAT 16: the wave bank round-trips, and a dirty wave tail rejects
+    puts("Drum and logic models, locked steps and model page recovery OK");
+    // The wave bank round-trips, and a dirty wave tail rejects
     // only its own generation.
     for (int mode=0;mode<2;++mode) {
         setup();
@@ -185,7 +192,7 @@ int main(void) {
         b=boot();
         assert(b.storage==SD_RECOVER && b.waves[3][7]!=-55);
     }
-    puts("FORMAT 16 wave bank round trip and generation rejection OK");
+    puts("Wave bank round trip and generation rejection OK");
 
     for (int cut=1;cut<512;++cut) {
         setup();
@@ -288,15 +295,14 @@ int main(void) {
         assert(fallback.storage==SD_RECOVER && !fallback.song.length);
     }
     puts("Linked scene references: invalid, unused and mismatched track pages rejected");
-    // Octave tag 3 denotes PCM or an extended oscillator. 0x1ffff is valid
-    // and only as an unlocked-step marker, never as the live patch.
+    // 0xffff denotes an unlocked step. Octave 3 is invalid in every model.
     for (unsigned bad=0;bad<3;++bad) {
         setup();
         a=boot();
         save(&a);
         uint8_t *b=media[B1].data;
-        if (bad==0) { put16(b+16,65535); b[3]|=1; }
-        if (bad==1) { b[20]=1; put16(b+28,0x803f); } // extra-model index 15: invalid
+        if (bad==0) put16(b+16,UNLOCKED);
+        if (bad==1) { b[20]=1; put16(b+28,3); }
         if (bad==2) put16(b+28,0); // locked rest
         put32(b+508,checksum(b));
         assert(boot().storage==SD_RECOVER);
@@ -364,13 +370,14 @@ int main(void) {
     }
     a=boot();
     assert(a.storage==SD_FAILED && !request_save(&a,1) && !writes);
-    for (unsigned n=0;n<131072;++n) {
-        // The one invalid family (extra-model index 15) unpacks to the
-        // octave-3 sentinel so valid() rejects it; all else round-trips.
-        if ((n&0x18003)==0x18003 && ((n>>2)&15)==15) { assert(unpack(n).octave>2); continue; }
-        assert(patch_code(unpack(n))==n);
-    }
-    puts("17-bit patch packing and incompatible format rejection OK");
+    for (unsigned tone=0;tone<MODELS;++tone)
+        for (unsigned n=0;n<8192;++n) {
+            uint8_t model[]={tone,0x9c,0x74};
+            Patch p=unpack(n,model);
+            assert(p.tone==tone && p.decay==9 && p.color==12 && p.shape==0x74 && patch_controls(p)==n);
+            assert(valid_patch(n,model)==(p.octave<3 && p.crush<=max_crush(tone)));
+        }
+    puts("FORMAT 17 model IDs, patch controls and incompatible format rejection OK");
     puts("All 64 song rows round-trip and malformed orders rejected");
     puts("511 torn prefixes, readback failure, replaced media, FAT mismatch, bounds and sequence wrap OK");
 }

@@ -9,35 +9,34 @@ enum { PCM_COUNT=8, PCM_POINTS=32768 };
 extern int16_t pcm_data[PCM_COUNT][PCM_POINTS];
 extern uint32_t pcm_length[PCM_COUNT];
 extern int kit_error;
-enum { EXTRA=TONES+PCM_COUNT, VOW=EXTRA, BELL, RAZR, PING, WTAB, MODELS };
+enum { EXTRA=TONES+PCM_COUNT, VOW=EXTRA, BELL, RAZR, PING, WTAB, DEEP, GRIT, MODELS };
+_Static_assert(MODELS<=32,"five-bit tone IDs in the UI caches");
 enum { WAVES=8, WAVE_POINTS=32, WAVE_X=44, WAVE_DX=24, WAVE_Y=218 };
-enum VoiceEngine { ENGINE_OSCILLATOR, ENGINE_SAMPLE, ENGINE_WAVETABLE };
+enum VoiceEngine { ENGINE_OSCILLATOR, ENGINE_SAMPLE, ENGINE_WAVETABLE, ENGINE_DRUM, ENGINE_LOGIC };
+static inline int is_drum(unsigned tone) { return tone==DEEP || (tone>=KICK && tone<=HAT); }
 static inline enum VoiceEngine voice_engine(unsigned tone) {
     if (tone==WTAB) return ENGINE_WAVETABLE;
+    if (is_drum(tone)) return ENGINE_DRUM;
+    if (tone==GRIT) return ENGINE_LOGIC;
     return tone>=TONES && tone<EXTRA?ENGINE_SAMPLE:ENGINE_OSCILLATOR;
 }
-static inline int is_pcm(unsigned tone) { return voice_engine(tone)==ENGINE_SAMPLE; }
-static inline unsigned max_crush(unsigned tone) { return tone<TONES?15:is_pcm(tone)?7:3; }
+static inline int is_pcm(unsigned tone) { return tone>=TONES && tone<EXTRA; }
+static inline int is_kick(unsigned tone) { return tone==KICK || tone==DEEP; }
+static inline unsigned max_crush(unsigned tone) { return tone<TONES || tone>=DEEP?15:is_pcm(tone)?7:3; }
 void factory_kit(void);
 extern int kit_factory;
+extern const char *const factory_sample[PCM_COUNT];
 typedef struct {
     uint8_t tone, octave, drive, crush, gate; // gate 0 is full length, 1..7 are eighths
-    uint8_t decay, color; // FORMAT 15 extension page; 0 = legacy behaviour
+    uint8_t decay, color;
+    uint8_t shape; // high nibble attack, low nibble wavefold; zero uses the native curve
 } Patch;
-static inline uint32_t patch_code(Patch p) {
-    // Extra models pack tone and octave jointly: (tone-EXTRA)*3+octave in
-    // 4 bits (0..14; 15 is invalid) leaves room for five extra models.
-    if (p.tone>=EXTRA)
-        return 0x18003u|(((p.tone-EXTRA)*3+p.octave)<<2)|(p.drive<<6)|(p.crush<<10)|(p.gate<<12);
-    // PCM uses the reserved octave tag with a 3-bit CRUSH control.
-    if (p.tone>=TONES)
-        return 3|(p.drive<<2)|(p.crush<<6)|(p.gate<<9)|((p.tone-TONES)<<12)|(p.octave<<15);
-    return p.octave|(p.drive<<2)|(p.crush<<6)|(p.gate<<10)|(p.tone<<13);
+static inline unsigned patch_controls(Patch p) {
+    return p.octave|(p.drive<<2)|(p.crush<<6)|(p.gate<<10);
 }
-// Identity including the FORMAT 15 extension fields. patch_code() stays
-// the 17-bit body encoding; dirty checks and copy comparisons use this.
-static inline uint32_t patch_id(Patch p) {
-    return patch_code(p)|((uint32_t)p.decay<<17)|((uint32_t)p.color<<21);
+static inline unsigned patch_code(Patch p) { return patch_controls(p)|(p.tone<<13); }
+static inline uint64_t patch_id(Patch p) {
+    return patch_code(p)|((uint32_t)p.decay<<18)|((uint32_t)p.color<<22)|((uint64_t)p.shape<<26);
 }
 typedef struct {
     uint32_t phase, mod, noise, sweep;
@@ -46,7 +45,7 @@ typedef struct {
     int32_t delta;
     int32_t lp, bp, freq;
     uint8_t divider, ramp, backwards, color;
-    uint8_t decay; // patch DECAY latched for this voice (0 = legacy curve)
+    uint8_t decay, shape;
     const int8_t *wave; // WAVE model table, latched at trigger (NULL = sine)
     Patch tail;
     uint8_t left, tail_note, tail_slot, tail_velocity;
@@ -66,10 +65,15 @@ static inline unsigned side_at(const Entry *e,unsigned t,unsigned bar) {
     return 2*p.pair+((p.sides>>(bar&7))&1);
 }
 static inline unsigned gate_units(Patch p) { return p.gate?p.gate:8; }
-enum field { MODEL, OCTAVE, GATE, DRIVE, CRUSH, VDECAY, VCOLOR, VTYPE, VCUT, VRES, LEVEL, FIELDS };
+enum field { MODEL, OCTAVE, GATE, DRIVE, CRUSH, VDECAY, VCOLOR, VTYPE, VCUT, VRES, LEVEL, VATTACK, VFOLD, FIELDS };
 enum { VOICE_SIDE=427, VOICE_X=24, VOICE_W=381, VOICE_COL=199, VOICE_Y=213, VOICE_DY=37,
        VOICE_ROW_W=177, VOICE_SLIDER_X=8, VOICE_SLIDER_W=161,
        VOICE_PLOT_TOP=122, VOICE_PLOT_END=179, VOICE_MIC_X=435, VOICE_MIC_W=105 };
+static inline unsigned voice_row(unsigned engine,unsigned col,unsigned row) {
+    static const uint8_t fields[]={VCOLOR,VATTACK,VFOLD};
+    if (engine && col) return row<sizeof fields?fields[row]:FIELDS;
+    return OCTAVE+5*col+row;
+}
 enum { TONE_CURRENT, TONE_MAIN, TONE_STEP };
 enum { GRID_TONE_X=55, GRID_TONE_W=143, GRID_LOCK_X=61, GRID_LOCK_W=27, GRID_LOCK_Y=3, GRID_LOCK_H=22 };
 typedef struct {
@@ -248,6 +252,7 @@ typedef struct {
     uint8_t studio, sound_page, field, bits, bit;
     uint8_t wave_page, wave_pos, wave_no; // WAVE editor: open, cursor, bank slot
     struct { uint8_t field,track,slot,step,dirty; } voice_drag;
+    uint8_t engine_panel;
     uint8_t wave_drag;
     int8_t waves[WAVES][WAVE_POINTS]; // user wavetable bank (FORMAT 16 page)
     uint8_t scene_pick, tone_pick, home, column5;
@@ -341,8 +346,10 @@ static inline unsigned tone_cell(unsigned bank,unsigned side,unsigned row) {
     if (bank==1) return side*8+row;
     if (row<4) return TONES+4*side+row;
     if (row<6) return EXTRA+2*side+row-4;
-    return WTAB; // shared bottom cell: the user wavetable model
+    if (row==6) return side?DEEP:WTAB;
+    return GRIT; // right column only
 }
+static inline unsigned tone_rows(unsigned bank,unsigned side) { return 8-(bank==2 && !side); }
 typedef struct {
     unsigned hits[8], applied, last, flips, flip_mask, touches, tap, bars, bad;
 } LiveLog;
@@ -398,14 +405,20 @@ void add_voice(Machine *m,unsigned track,Patch p,unsigned note,unsigned tick,
                int *sum,unsigned n,int target,int *send,unsigned amount);
 
 // Stopped-only library. The sequencer snapshot never copies this structure.
-enum { FILES_VIEW=1, PATCH_VIEW, FACTORY_VIEW, DEMO_VIEW, SAMPLES_VIEW, LIB_TABS=5 };
-enum { LIB_X=24, LIB_W=379, LIB_TAB_Y=76, LIB_TAB_H=28, LIB_TAB_DX=76,
+enum { FILES_VIEW=1, PATCH_VIEW, FACTORY_VIEW, DEMO_VIEW, SAMPLES_VIEW, LIB_TABS=5,
+       FACTORY_COUNT=31, USER_PRESETS=16 };
+enum { LIB_X=24, LIB_W=379, LIB_TAB_Y=76, LIB_TAB_H=28, LIB_TAB_DX=71,
        LIB_LIST_Y=116, LIB_ROW_H=36, LIB_DEMO_H=72, LIB_CANCEL_X=240, LIB_CANCEL_W=130,
        LIB_NEW_X=649, LIB_NEW_Y=417, HOME_NEW_X=453, HOME_NEW_Y=242, NEW_SONG_W=172 };
 enum { LIB_BROWSE, LIB_NAME, LIB_LOAD, LIB_NEW, LIB_REPLACE, LIB_CHOOSE_PC };
 enum { LIB_IDLE, LIB_SCAN, LIB_READ, LIB_WRITE, LIB_CLEAR, LIB_SCAN_TAKES, LIB_USE_TAKE };
-enum { LIB_OK, LIB_SAVED, LIB_EMPTY, LIB_ERROR, LIB_NOSD, LIB_LOCKED, LIB_PCM, LIB_TAKES_MISSING, LIB_MIC_MISSING };
-typedef struct { char name[9]; Patch patch; } Preset;
+enum { LIB_OK, LIB_SAVED, LIB_EMPTY, LIB_ERROR, LIB_NOSD, LIB_LOCKED, LIB_PCM, LIB_TAKES_MISSING, LIB_MIC_MISSING, LIB_WAVE_FULL };
+typedef struct {
+    char name[9];
+    Patch patch;
+    uint8_t filter, cutoff, resonance;
+    int8_t wave[WAVE_POINTS];
+} Preset;
 typedef struct {
     char name[9];
     uint8_t bpm,rows,scenes,ready;
@@ -415,11 +428,16 @@ typedef struct {
     char text[9];
     SongFile file[13]; // 0..7 writable, 8 reserved for patches, 9..12 read-only
     uint8_t quick, home_new, pc_slot;
-    Preset user[8];
+    Preset user[USER_PRESETS];
 } Library;
 extern Library library;
 extern const uint8_t library_tabs[LIB_TABS];
-extern const Preset factory_preset[8];
+extern const Preset factory_preset[FACTORY_COUNT];
+const int8_t *preset_wave(const Preset *p,int factory);
+static inline unsigned library_count(unsigned page) {
+    return page==FACTORY_VIEW?FACTORY_COUNT:page==PATCH_VIEW?USER_PRESETS:
+        page==SAMPLES_VIEW?TAKE_SLOTS:page==DEMO_VIEW?4:8;
+}
 void library_new_from_home(void);
 void library_key(Machine *m,uint64_t key);
 int library_touch(Machine *m,unsigned x,unsigned y,int edge);

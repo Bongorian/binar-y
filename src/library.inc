@@ -1,12 +1,48 @@
 // Keyboard titles are capped at eight printable, atlas-backed characters.
 Library library;
 const uint8_t library_tabs[LIB_TABS]={DEMO_VIEW,FILES_VIEW,PATCH_VIEW,SAMPLES_VIEW,FACTORY_VIEW};
-const Preset factory_preset[8]={
-    {"PILE",{KICK,0,12,1,5,0,0}}, {"BRINE",{REES,0,13,2,0,0,0}},
-    {"CLANG",{BELL,1,11,1,3,0,0}}, {"SWARM",{RAZR,0,14,1,6,0,0}},
-    {"NEEDLE",{PING,2,10,2,2,0,0}}, {"THORN",{ACID,1,12,3,4,0,0}},
-    {"MOUTH",{VOW,1,9,1,7,0,0}}, {"SHEAR",{RUST,0,15,7,3,0,0}}
+const Preset factory_preset[FACTORY_COUNT]={
+    {.name="TREMOR",.patch={DEEP,1,6,0,0,0,8,0}},        {.name="RIPSAW",.patch={GRIT,0,6,0,0,2,10,0x05}},
+    {.name="SAWJAW",.patch={RASP,0,10,1,0,3,0,0}},      {.name="DROPHAM",.patch={BEND,1,8,0,0,4,0,0}},
+    {.name="BLACK FM",.patch={FOLD,0,10,1,0,2,0,0x13}},    {.name="RIVETS",.patch={RUST,1,8,2,4,4,0,0}},
+    {.name="GRAVITY",.patch={SUB,2,10,0,0,1,12,0}},     {.name="SAWLOCK",.patch={SYNC,0,9,1,0,3,0,0}},
+    {.name="ARC WIRE",.patch={WIRE,1,8,2,4,3,0,0}},     {.name="JAWLINE",.patch={BITE,0,9,1,0,2,8,0}},
+    {.name="NAIL HIT",.patch={KICK,1,6,0,0,4,2,0}},     {.name="SHELL",.patch={SNAR,1,9,1,5,3,0,0}},
+    {.name="BACKLASH",.patch={CLAP,1,9,1,5,2,0,0}},     {.name="SHARDS",.patch={HAT,2,7,0,3,3,7,0}},
+    {.name="CAUSTIC",.patch={ACID,0,8,0,0,2,13,0x03},.filter=1,.cutoff=84,.resonance=65},
+    {.name="TWINSAW",.patch={REES,0,7,0,0,1,7,0x25}},
+    {.name="CABLE",.patch={PLUK,0,9,0,5,3,0,0}},        {.name="BACKFIRE",.patch={ZAP,1,9,2,4,4,0,0}},
+    {.name="GROWLER",.patch={VOW,0,8,0,0,3,0,0}},      {.name="ANVIL",.patch={BELL,0,10,1,6,2,0,0x12}},
+    {.name="RAZOR",.patch={RAZR,0,6,1,0,2,0,0}},       {.name="WRENCH",.patch={PING,1,7,1,6,4,0,0}},
+    {.name="TABLESAW",.patch={WTAB,0,7,1,0,2,3,0}},
+    {.name="PILE",.patch={KICK,0,12,1,5,0,0,0}}, {.name="BRINE",.patch={REES,0,13,2,0,0,0,0}},
+    {.name="CLANG",.patch={BELL,1,11,1,3,0,0,0}}, {.name="SWARM",.patch={RAZR,0,14,1,6,0,0,0}},
+    {.name="NEEDLE",.patch={PING,2,10,2,2,0,0,0}}, {.name="THORN",.patch={ACID,1,12,3,4,0,0,0}},
+    {.name="MOUTH",.patch={VOW,1,9,1,7,0,0,0}}, {.name="SHEAR",.patch={RUST,0,15,7,3,0,0,0}}
 };
+
+const int8_t *preset_wave(const Preset *p,int factory) {
+    if (p->patch.tone!=WTAB) return 0;
+    return factory?factory_waves[p->patch.color&(WAVES-1)]:p->wave;
+}
+
+static int preset_wave_slot(const Machine *m,const int8_t *wave) {
+    for (unsigned i=0;i<WAVES;++i) {
+        unsigned j=0;
+        while (j<WAVE_POINTS && wave[j]==m->waves[i][j]) ++j;
+        if (j==WAVE_POINTS) return i;
+    }
+    unsigned used=0;
+    for (unsigned t=0;t<TRACKS;++t)
+        for (unsigned s=0;s<SLOTS;++s) {
+            const Pattern *p=&m->bank[t][s];
+            if (p->live.tone==WTAB) used|=1u<<(p->live.color&(WAVES-1));
+            for (unsigned j=0;j<16;++j)
+                if ((p->locks&(1u<<j)) && p->stored[j].tone==WTAB) used|=1u<<(p->stored[j].color&(WAVES-1));
+        }
+    for (unsigned i=0;i<WAVES;++i) if (!(used&(1u<<i))) return i;
+    return -1;
+}
 
 static char title_char(uint64_t key) {
     static const uint8_t code[]={A,KEY_B,C,D,E,KEY_F,G,H,I,J,F_OR_K,L,B_OR_M,N,S_OR_O,
@@ -25,8 +61,8 @@ static void library_tab(Library *l,unsigned page) {
     if (page==SAMPLES_VIEW) {
         l->index=0;
         l->action=LIB_SCAN_TAKES;
-    } else if (l->page==SAMPLES_VIEW) l->index=0;
-    if (page==DEMO_VIEW) l->index&=3;
+    } else if (page==DEMO_VIEW) l->index&=3;
+    else if (l->page==SAMPLES_VIEW || l->index>=library_count(page)) l->index=0;
     l->page=page;
 }
 
@@ -80,7 +116,7 @@ void library_key(Machine *m,uint64_t key) {
         return;
     }
     if (key==BUTTON(UP) || key==BUTTON(SPACE_OR_DOWN)) {
-        unsigned n=l->page==SAMPLES_VIEW?TAKE_SLOTS:l->page==DEMO_VIEW?4:8;
+        unsigned n=library_count(l->page);
         l->index=(i+(key==BUTTON(UP)?n-1:1))%n;
         return;
     }
@@ -120,7 +156,9 @@ void library_key(Machine *m,uint64_t key) {
         if (!*name) {
             const char *base=song?"SONG 01":"TONE 01";
             for (unsigned j=0;j<7;j++) l->text[j]=base[j];
-            l->text[6]='1'+i; l->text[7]=0;
+            l->text[5]='0'+(i+1)/10;
+            l->text[6]='0'+(i+1)%10;
+            l->text[7]=0;
         }
     } else if (key==BUTTON(ENTER)) {
         if (!*name) { l->message=LIB_EMPTY; return; }
@@ -128,12 +166,25 @@ void library_key(Machine *m,uint64_t key) {
         if (is_pcm(p->patch.tone) && !pcm_length[p->patch.tone-TONES]) {
             l->message=LIB_PCM; return;
         }
+        Patch patch=p->patch;
+        const int8_t *wave=preset_wave(p,l->page==FACTORY_VIEW);
+        if (wave) {
+            int slot=preset_wave_slot(m,wave);
+            if (slot<0) { l->message=LIB_WAVE_FULL; return; }
+            __builtin_memcpy(m->waves[slot],wave,WAVE_POINTS);
+            patch.color=slot;
+        }
         snapshot(&m->undo,m,m->track);
-        *patch_at(current(m),m->cursor)=p->patch;
+        Pattern *target=current(m);
+        *patch_at(target,m->cursor)=patch;
+        target->motion.filter=p->filter;
+        target->motion.mod[CUTOFF][m->cursor]=p->cutoff;
+        target->motion.mod[RESONANCE][m->cursor]=p->resonance;
         m->history=m->changed=1;
         m->home=m->song.mode=m->bits=0;
         m->sound_page=1;
-        m->field=1;
+        m->engine_panel=0;
+        m->field=OCTAVE;
         l->page=0;
     }
 }
@@ -159,11 +210,12 @@ int library_touch(Machine *m,unsigned x,unsigned y,int edge) {
     }
     if (x<LIB_X || x>=LIB_X+LIB_W) return 0;
     if (y>=LIB_TAB_Y && y<LIB_TAB_Y+LIB_TAB_H) {
-        unsigned tab=(x-LIB_X)/LIB_TAB_DX;
+        unsigned tab=bound((x-LIB_X)/LIB_TAB_DX,0,LIB_TABS-1);
         library_tab(l,library_tabs[tab]);
     } else if (y>=LIB_LIST_Y && y<LIB_LIST_Y+8*LIB_ROW_H) {
-        unsigned first=l->page==SAMPLES_VIEW?l->index&~7u:0;
-        l->index=first+(y-LIB_LIST_Y)/(l->page==DEMO_VIEW?LIB_DEMO_H:LIB_ROW_H);
+        unsigned i=(l->index&~7u)+(y-LIB_LIST_Y)/(l->page==DEMO_VIEW?LIB_DEMO_H:LIB_ROW_H);
+        if (i>=library_count(l->page)) return 0;
+        l->index=i;
     } else return 0;
     l->message=LIB_OK;
     return 1;

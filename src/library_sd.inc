@@ -5,11 +5,13 @@
 #else
 #define LIB_RAM
 #endif
-static Sector songs[13][PAGES] LIB_RAM, patches[2] LIB_RAM;
+enum { PRESETS_PER_SECTOR=8, PRESET_STRIDE=52, PRESET_SIDE=USER_PRESETS/PRESETS_PER_SECTOR };
+_Static_assert(sizeof(Patch)==8 && 16+PRESETS_PER_SECTOR*PRESET_STRIDE<508,"preset sector");
+static Sector songs[13][PAGES] LIB_RAM, patches[2*PRESET_SIDE] LIB_RAM;
 static uint32_t book_lba[13][PAGES] LIB_RAM;
 static int best[13];
 
-static unsigned count_pages(unsigned i) { return i==8?2:PAGES; }
+static unsigned count_pages(unsigned i) { return i==8?2*PRESET_SIDE:PAGES; }
 static int book_map(unsigned i,uint32_t *map) {
     char name[]="SONG01  BIN";
     if (i>=9) {
@@ -20,13 +22,20 @@ static int book_map(unsigned i,uint32_t *map) {
     name[5]='1'+i;
     return locate(i==8?"PATCHES BIN":name,count_pages(i),map)==1;
 }
+static const uint8_t *preset_record(const Sector *side,unsigned slot) {
+    return side[slot/PRESETS_PER_SECTOR].data+16+(slot%PRESETS_PER_SECTOR)*PRESET_STRIDE;
+}
 static int presets_valid(const Sector *s,unsigned side) {
-    const uint8_t *p=s->data;
-    if (!same(p,"BYTONE01",8) || p[8]!=side || checksum(p)!=s->words[127]) return 0;
-    for (unsigned i=0;i<8;i++) {
-        const uint8_t *r=p+16+16*i;
+    for (unsigned j=0;j<PRESET_SIDE;++j) {
+        const uint8_t *p=s[j].data;
+        if (!same(p,"BYTONE02",8) || p[8]!=side*PRESET_SIDE+j ||
+            s[j].words[3]!=s[0].words[3] || checksum(p)!=s[j].words[127]) return 0;
+    }
+    for (unsigned i=0;i<USER_PRESETS;++i) {
+        const uint8_t *r=preset_record(s,i);
         if (!title_valid(r) || r[8]>=MODELS || r[9]>2 || r[10]>15 ||
-            r[11]>max_crush(r[8]) || r[12]>7 || r[13]>15 || r[14]>15) return 0;
+            r[11]>max_crush(r[8]) || r[12]>7 || r[13]>15 || r[14]>15 ||
+            r[16]>3 || r[17]>128 || r[18]>128) return 0;
     }
     return 1;
 }
@@ -41,10 +50,14 @@ static void book_index(unsigned i) {
     best[i]=!a || (b && diff && diff<0x80000000u);
     s+=best[i]*half;
     if (i==8) {
-        for (int j=0;j<8;j++) {
-            const uint8_t *r=s->data+16+16*j;
-            __builtin_memcpy(library.user[j].name,r,8);
-            __builtin_memcpy(&library.user[j].patch,r+8,sizeof library.user[j].patch);
+        for (unsigned j=0;j<USER_PRESETS;++j) {
+            const uint8_t *r=preset_record(s,j);
+            Preset *p=&library.user[j];
+            __builtin_memcpy(p->name,r,8);
+            p->name[8]=0;
+            __builtin_memcpy(&p->patch,r+8,sizeof p->patch);
+            p->filter=r[16]; p->cutoff=r[17]; p->resonance=r[18];
+            __builtin_memcpy(p->wave,r+20,WAVE_POINTS);
         }
         library.patch_ready=1;
         return;
@@ -90,16 +103,24 @@ static int book_write(Machine *m,unsigned i) {
     Sector *s=i==8?patches:songs[i];
     unsigned seq=s[best[i]*half].words[3]+1;
     if (i==8) {
-        Sector *p=patches+side;
-        *p=patches[best[i]];
-        p->data[8]=side;
-        p->words[3]=seq;
-        uint8_t *r=p->data+16+slot*16;
-        __builtin_memcpy(r,library.text,8);
+        Sector *dst=patches+side*half;
+        for (unsigned j=0;j<half;++j) {
+            dst[j]=patches[best[i]*half+j];
+            dst[j].data[8]=side*half+j;
+            dst[j].words[3]=seq;
+        }
+        uint8_t *r=dst[slot/PRESETS_PER_SECTOR].data+16+(slot%PRESETS_PER_SECTOR)*PRESET_STRIDE;
+        const Pattern *pattern=current(m);
         const Patch *patch=patch_at(current(m),m->cursor);
+        __builtin_memset(r,0,PRESET_STRIDE);
+        __builtin_memcpy(r,library.text,8);
         __builtin_memcpy(r+8,patch,sizeof *patch);
-        p->words[127]=checksum(p->data);
-        if (!presets_valid(p,side)) return 0;
+        r[16]=pattern->motion.filter;
+        r[17]=pattern->motion.mod[CUTOFF][m->cursor];
+        r[18]=pattern->motion.mod[RESONANCE][m->cursor];
+        if (patch->tone==WTAB) __builtin_memcpy(r+20,m->waves[patch->color&(WAVES-1)],WAVE_POINTS);
+        for (unsigned j=0;j<half;++j) dst[j].words[127]=checksum(dst[j].data);
+        if (!presets_valid(dst,side)) return 0;
     } else {
         if (m->song.length>SONG_ROWS) return 0;
         for (unsigned j=0;j<half;j++) encode(m,s+half*side+j,half*side+j,seq);
@@ -142,7 +163,7 @@ void library_io(Machine *m,int muted) {
     l->action=LIB_IDLE; l->mode=LIB_BROWSE;
     if (!op || !l->page) return;
     if (m->playing || !muted || m->midi || !m->home ||
-        l->index>=(l->page==SAMPLES_VIEW?TAKE_SLOTS:8)) {
+        l->index>=library_count(l->page)) {
         l->message=LIB_LOCKED; return;
     }
     if (l->page==SAMPLES_VIEW) {

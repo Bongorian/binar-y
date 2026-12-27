@@ -35,33 +35,18 @@ static int title_valid(const uint8_t *s) {
     return 1;
 }
 
-static Patch unpack(unsigned bits) {
-    if ((bits&0x18003)==0x18003) {
-        unsigned idx=(bits>>2)&15;
-        // idx 15 is invalid: report octave 3 so valid() rejects the page.
-        if (idx>14) return (Patch){MODELS,3,0,0,0,0,0};
-        return (Patch){EXTRA+idx/3,idx%3,(bits>>6)&15,(bits>>10)&3,(bits>>12)&7,0,0};
-    }
-    if ((bits&3)==3)
-        return (Patch){TONES+((bits>>12)&7),bits>>15,(bits>>2)&15,(bits>>6)&7,(bits>>9)&7,0,0};
-    return (Patch){bits>>13,bits&3,(bits>>2)&15,(bits>>6)&15,(bits>>10)&7,0,0};
+static Patch unpack(unsigned bits,const uint8_t *model) {
+    return (Patch){model[0],bits&3,(bits>>2)&15,(bits>>6)&15,(bits>>10)&7,model[1]>>4,model[1]&15,model[2]};
 }
 
-enum { FORMAT=16, UNLOCKED=0x1ffff, PAGES=BANK_SECTORS, HEADER=16, STRIDE=44, ORDER=HEADER+STRIDE*SLOTS };
+enum { FORMAT=17, UNLOCKED=0xffff, PATCH_META=3, META_STRIDE=17*PATCH_META,
+       PAGES=BANK_SECTORS, HEADER=16, STRIDE=44, ORDER=HEADER+STRIDE*SLOTS };
 enum { SCENE=ORDER+2+2*SONG_ROWS };
 _Static_assert(SCENE+10==508 && SCENES==TRACKS,"one scene per sector");
 _Static_assert(SCENES==8 && SLOTS==8,"one nibble per scene and track");
+_Static_assert(HEADER+SLOTS*META_STRIDE<=508,"patch model page");
 
-// Store bit 16 separately and reserve the invalid all-ones code for
-// unlocked steps. Every track including its entire song still fits a sector.
-_Static_assert(TONES==16,"four model bits");
-static unsigned main_code(const uint8_t *b,unsigned i) {
-    return get16(b+HEADER+STRIDE*i)|(((b[3]>>i)&1u)<<16);
-}
-
-static unsigned step_code(const uint8_t *r,unsigned j) {
-    return get16(r+12+2*j)|(((get16(r+2)>>j)&1u)<<16);
-}
+static unsigned step_code(const uint8_t *r,unsigned j) { return get16(r+12+2*j); }
 
 static unsigned read_note(const uint8_t *r,unsigned j) {
     return (r[4+j/2]>>((j&1)*4))&15;
@@ -138,12 +123,33 @@ static int valid_motion(const uint8_t *b) {
     return 1;
 }
 
-// FORMAT 15 extension page: one byte per pattern x step (live + 16 stored
-// = 136 bytes per track). High nibble DECAY, low nibble COLOR; 0 keeps the
-// FORMAT 14 sound. The rest of the sector stays zero.
-static uint8_t ext_byte(Patch p) { return (p.decay<<4)|p.color; }
+// Each live or locked patch has a model ID followed by DECAY and COLOR.
+// The body carries only octave, drive, crush and gate.
+static void pack_model(uint8_t *model,Patch p) {
+    model[0]=p.tone;
+    model[1]=(p.decay<<4)|p.color;
+    model[2]=p.shape;
+}
 static int valid_ext(const uint8_t *b) {
-    for (unsigned i=HEADER+SLOTS*17;i<508;++i) if (b[i]) return 0;
+    for (unsigned i=HEADER+SLOTS*META_STRIDE;i<508;++i) if (b[i]) return 0;
+    return 1;
+}
+
+static int valid_patch(unsigned bits,const uint8_t *model) {
+    Patch p=unpack(bits,model);
+    return bits<8192 && p.tone<MODELS && p.octave<3 && p.crush<=max_crush(p.tone);
+}
+
+static int valid_patches(const uint8_t *b,const uint8_t *meta) {
+    for (unsigned i=0;i<SLOTS;++i) {
+        const uint8_t *r=b+HEADER+STRIDE*i,*model=meta+HEADER+i*META_STRIDE;
+        if (get16(r+2) || !valid_patch(get16(r),model)) return 0;
+        for (unsigned j=0;j<16;++j) {
+            model+=PATCH_META;
+            unsigned note=read_note(r,j),code=step_code(r,j);
+            if (note>12 || (code==UNLOCKED?(get16(model) || model[2]):!note || !valid_patch(code,model))) return 0;
+        }
+    }
     return 1;
 }
 
@@ -169,9 +175,10 @@ static void encode(const Machine *m,Sector *s,unsigned page,uint32_t seq) {
     if (page%BANK_SIDE>=4*TRACKS) {
         for (unsigned i=0;i<SLOTS;++i) {
             const Pattern *p=&m->bank[t][i];
-            b[HEADER+i*17]=ext_byte(p->live);
+            uint8_t *model=b+HEADER+i*META_STRIDE;
+            pack_model(model,p->live);
             for (unsigned j=0;j<16;++j)
-                b[HEADER+i*17+1+j]=(p->locks&(1u<<j))?ext_byte(p->stored[j]):0;
+                if (p->locks&(1u<<j)) pack_model(model+(j+1)*PATCH_META,p->stored[j]);
         }
         put32(b+508,checksum(b));
         return;
@@ -233,16 +240,12 @@ static void encode(const Machine *m,Sector *s,unsigned page,uint32_t seq) {
     for (unsigned i=0;i<SLOTS;++i) {
         uint8_t *r=b+HEADER+STRIDE*i;
         const Pattern *p=&m->bank[t][i];
-        unsigned live=patch_code(p->live),banks=0;
-        put16(r,live);
-        b[3]|=(live>>16)<<i;
+        put16(r,patch_controls(p->live));
         for (unsigned j=0;j<16;++j) {
             r[4+j/2]|=p->note[j]<<((j&1)*4);
-            unsigned code=(p->locks&(1u<<j))?patch_code(p->stored[j]):UNLOCKED;
+            unsigned code=(p->locks&(1u<<j))?patch_controls(p->stored[j]):UNLOCKED;
             put16(r+12+2*j,code);
-            banks|=(code>>16)<<j;
         }
-        put16(r+2,banks);
     }
     const Song *song=&m->song;
     b[ORDER]=song->length;
@@ -264,20 +267,11 @@ static int valid(const Sector *s,unsigned side) {
     if (side%BANK_SIDE>=4*TRACKS) return valid_ext(b);
     if (side%BANK_SIDE>=3*TRACKS) return valid_rhythm(b);
     if (side%BANK_SIDE>=TRACKS) return valid_motion(b);
-    if (!valid_bus(b+4) || (b[7]&96)==96 || b[10]<50 || b[10]>200 ||
+    if (b[3] || !valid_bus(b+4) || (b[7]&96)==96 || b[10]<50 || b[10]>200 ||
         (b[11]>>3)>16) return 0;
     if (b[2]&(1u<<(side%TRACKS))) {
         if (!valid_bus(b+SCENE)) return 0;
     } else for (unsigned i=SCENE;i<508;++i) if (b[i]) return 0;
-    for (unsigned i=0;i<SLOTS;++i) {
-        const uint8_t *r=b+HEADER+STRIDE*i;
-        if (unpack(main_code(b,i)).octave>2) return 0;
-        for (unsigned j=0;j<16;++j) {
-            unsigned note=read_note(r,j);
-            unsigned code=step_code(r,j);
-            if (note>12 || (code!=UNLOCKED && (!note || unpack(code).octave>2))) return 0;
-        }
-    }
     unsigned n=b[ORDER],pos=b[ORDER+1];
     if (n>SONG_ROWS || (n ? pos>=n : pos!=0)) return 0;
     for (unsigned i=0;i<n;++i) {
@@ -296,7 +290,8 @@ static int complete(const Sector *base,unsigned side) {
         for (unsigned j=TRACKS+t;j<BANK_SIDE;j+=TRACKS)
             if (!valid(base+j,side*BANK_SIDE+j) ||
                 get32(base[j].data+12)!=get32(first+12)) return 0;
-        if (!valid(base+t,side*BANK_SIDE+t) || !same(b+4,first+4,2) || b[10]!=first[10] ||
+        if (!valid(base+t,side*BANK_SIDE+t) || !valid_patches(b,base[4*TRACKS+t].data) ||
+            !same(b+4,first+4,2) || b[10]!=first[10] ||
             ((b[7]^first[7])&0x9f) || b[2]!=first[2] || get32(b+12)!=get32(first+12) ||
             !same(b+ORDER,first+ORDER,2)) return 0;
         for (unsigned i=0;i<b[ORDER];++i) {
@@ -371,21 +366,16 @@ static void decode(Machine *m,const Sector *s,unsigned t) {
             p->motion.send[j]=(tr->extra>>3)&15;
             tr->skip&=127; tr->condition&=63; tr->extra&=7;
         }
-        p->live=unpack(main_code(b,i));
+        const uint8_t *model=s[4*TRACKS].data+HEADER+i*META_STRIDE;
+        p->live=unpack(get16(r),model);
         p->locks=0;
         for (unsigned j=0;j<16;++j) {
             p->note[j]=read_note(r,j);
             unsigned code=step_code(r,j);
             if (code!=UNLOCKED) p->locks|=1u<<j;
-            p->stored[j]=code==UNLOCKED?(Patch){0}:unpack(code);
+            p->stored[j]=code==UNLOCKED?(Patch){0}:unpack(code,model+(j+1)*PATCH_META);
         }
-        const uint8_t *x=s[4*TRACKS].data+HEADER+i*17;
-        p->live.decay=x[0]>>4; p->live.color=x[0]&15;
-        for (unsigned j=0;j<16;++j)
-            if (p->locks&(1u<<j)) {
-                p->stored[j].decay=x[1+j]>>4;
-                p->stored[j].color=x[1+j]&15;
-            }
+
     }
 }
 
@@ -696,7 +686,8 @@ void storage_save(Machine *m) {
     for (unsigned t=BANK_SIDE;t--;) {
         unsigned i=target*BANK_SIDE+t;
         encode(m,&fresh,i,seq);
-        if (!valid(&fresh,i) || !sd_write(loc[i],&fresh) ||
+        if (!valid(&fresh,i) || (t<TRACKS && !valid_patches(fresh.data,original[target][4*TRACKS+t].data)) ||
+            !sd_write(loc[i],&fresh) ||
             !sd_read(loc[i],&check) || !same(&check,&fresh,512)) return;
         original[target][t]=fresh;
     }

@@ -9,42 +9,42 @@
 typedef struct { Patch patch; const char *a,*b; } Line;
 // Chromatic C..B = 0..B, '.' = rest. Rows are T1..T8.
 static const Line scores[][8]={
- { // PRESS / four on the floor, rubber bass and a clipped two-note reply
-  {{KICK,0,12,0,0,0,0},"0...0...0...0...","0...0...0..00..."},
-  {{SUB,0,7,0,6,0,0},"..0...0..0....3.","..0..07...0...31"},
-  {{HAT,1,5,0,4,0,0},"..4...4...4...4.","..4.6.4...4..64."},
-  {{CLAP,1,8,1,0,0,0},"....0.......0...","....0.....2.0..0"},
-  {{ACID,1,11,1,5,0,0},".0.1..0....7..1.",".0.1..07.0.1.73."},
-  {{WIRE,2,5,2,2,0,0},".......7......1.","...1...7..1...7."},
-  {{BEND,0,8,2,3,0,0},"...0......3.....","...0...0..3....0"},
-  {{FOLD,1,10,3,2,0,0},"............7..1","0.....1....7..31"}},
- { // RIVET / staggered machine hits, five against sixteen and low detuning
-  {{KICK,0,10,1,0,0,0},"2...2..2..2.2...","2..2..2...2.2..2"},
-  {{REES,0,8,0,0,0,0},".2...2..2...5.2.",".2..22..8..25.2."},
-  {{HAT,2,4,0,2,0,0}, "5.2......5.2....","5.2.7..........."},
-  {{SNAR,0,10,2,5,0,0},"....2.......2..5","....2..2....2.52"},
-  {{WIRE,1,11,3,4,0,0},"..2..8.2...5....","2....8.2..52.8.."},
-  {{PLUK,2,6,1,3,0,0},"..9.....5.....2.","..9..2..5....92."},
-  {{RUST,1,8,4,2,0,0},"......2..2.....2","...8..2..2.8.2.."},
-  {{ZAP,1,8,2,4,0,0}, "...........8....","2......5...8..2."}},
- { // BREACH / sustained hard sync, alternating bass stabs, broken endings
-  {{KICK,0,14,0,0,0,0},"1...1...1...1...","1...1..11...1.1."},
-  {{BITE,0,11,1,6,0,0},"..1...1...1...14","..1..18...1..14."},
-  {{HAT,1,7,0,4,0,0}, ".13..13..13..13.","1.3.113.1.3.1133"},
-  {{CLAP,1,10,1,7,0,0},"....1.......1...","....1..1....1.11"},
-  {{FOLD,1,13,4,4,0,0},"1..1..8.1..4..8.","1.11..8.17.4..81"},
-  {{SYNC,1,9,1,0,0,0},"....8...4......1","1...87..4..1..81"},
-  {{SNAR,1,7,3,2,0,0},"...1.......1..1.","1..1.1..1..1.11."},
-  {{ACID,2,9,2,3,0,0},".......1......4.","1.....14...8..41"}},
- { // SPLIT / swung electro dub. Bass and bell trade complementary accents.
-  {{KICK,0,10,0,0,0,0},"4.....4...4....4","4..4....4....4.."},
-  {{SUB,0,8,0,7,0,0}, "..4..4...B..2...","4...7..4...B..2."},
-  {{HAT,2,3,1,2,0,0}, ".4..4.4..4..4.47","..4....7.4....4."},
-  {{SNAR,1,6,2,4,0,0},"....4.......4...","....4..4....4.4."},
-  {{BELL,1,4,0,7,0,0},"4...7..4...B..2.","..4..4...B..2..."},
-  {{VOW,1,7,0,6,0,0}, ".......B.....7..",".4...7.....2...."},
-  {{PING,2,4,1,3,0,0},"...7..........2.",".....4..B......."},
-  {{WIRE,0,7,2,3,0,0},"..........4....B","...4......7..2.."}}
+ { // PRESS / four-on-the-floor, short sub replies and a dry logic lead
+  {{DEEP,1,6,0,0,0,8,0},"0...0...0...0...","0...0...0..00..."},
+  {{SUB,1,3,0,4,0,9,0}, "..0...3..0....7.","..0..5.3..7..31."},
+  {{HAT,2,3,0,2,0,0,0}, "..7...5...7...5.","..7.5.5...7..75."},
+  {{CLAP,1,6,0,4,0,0,0},"....0.......0...","....0.......0.2."},
+  {{GRIT,1,6,0,4,2,10,0x05},".0...3.5.0...7..",".0.3...5.8..73.."},
+  {{WIRE,2,3,0,2,0,2,0},".......7......3.","...3...7...5..7."},
+  {{BEND,1,4,0,3,0,0,0},"...7......5.....","...7...5...3...."},
+  {{PLUK,2,4,0,2,0,0,0},"...........7..3.","...3..57...7..3."}},
+ { // RIVET / uneven heavy strikes, a five-step hat and a thirteen-step pluck
+  {{DEEP,1,12,0,0,0,6,0},"1...1..1..1.1...","1..1..1...1.1..1"},
+  {{GRIT,0,5,0,4,0,11,0},".1...1..1...4.1.",".1..14..8..41.1."},
+  {{HAT,2,4,1,2,0,1,0}, "7.1......4.1....","7.1.8..........."},
+  {{SNAR,1,6,1,4,0,0,0},"....1.......1..4","....1..4....1.41"},
+  {{BELL,1,5,0,3,0,0,0},"..1..8.1...4....","1....8.1..41.8.."},
+  {{PLUK,2,5,0,3,0,0,0},"..8.....4.....1.","..8..1..4....81."},
+  {{KICK,2,3,0,2,0,0,0},"......4..4.....1","...8..4..4.8.1.."},
+  {{ZAP,1,6,1,3,0,0,0}, "...........8....","1......4...8..1."}},
+ { // BREACH / broken kick pattern, shifting logic stabs and a folded reply
+  {{DEEP,1,13,0,0,0,7,0},"0..00..0..0.0...","0.0.0..00...0.0."},
+  {{GRIT,0,7,1,5,2,14,0x05},".0...3..0..60..3","0.0..3..6..60..3"},
+  {{HAT,2,5,0,3,0,3,0}, ".36..36..36..36.","3.6.336.3.6.3366"},
+  {{CLAP,1,7,1,5,0,0,0},"....3.......3...","3...3..6....3.33"},
+  {{FOLD,1,7,2,4,0,0,0},"0..3..6.0..3..6.","0.33..6.07.3..60"},
+  {{SYNC,1,6,1,4,0,0,0},"....6...3......0","0...67..3..0..60"},
+  {{SNAR,1,6,1,2,0,0,0},"...3.......3..3.","3..3.3..3..3.33."},
+  {{ACID,2,6,1,3,0,0,0},".......0......3.","0.....03...6..30"}},
+ { // SPLIT / sparse sub kick with room for bell and a dub delay
+  {{DEEP,1,4,0,0,0,12,0},"0.....0...0.....","0..0....0....0.."},
+  {{SUB,1,4,0,0,0,10,0},"..0..3..7..5....","..5...70...3..5."},
+  {{HAT,2,3,0,2,0,0,0}, ".0..5.0..5..0.57","..5....7.0....5."},
+  {{SNAR,1,4,0,4,0,0,0},"....0.......0...","....0..5....0.5."},
+  {{BELL,1,4,0,7,0,0,0},"0...7..5...3..7.","..5..7...3.0...7"},
+  {{VOW,1,4,0,6,0,0,0}, ".......3.....7..",".5...7.....3...."},
+  {{GRIT,1,3,0,3,1,3,0},"...7..........5.",".....5..3......."},
+  {{WIRE,1,4,1,3,0,0,0},"..........0....7","...0......7..5.."}}
 };
 static const char *names[]={"PRESS","RIVET","BREACH","SPLIT"};
 static Machine m,loaded;
@@ -84,7 +84,11 @@ static void voice_line(unsigned song,unsigned t,unsigned side){
         if(t==4 && i && p->note[i-1]) v->time[i]=SLIDE<<5;
         if(t==1 && song==1 && i==1)v->time[i+1]=TIE<<5;
         if(t==4 || t==7) v->dual[i]=side?(i*3+song)%13:i%5;
-        if(t==0 && side)v->dual[i]=i==0?5:2;
+        if(t==0 && side && i%4) {
+            p->locks|=1u<<i;
+            p->stored[i]=p->live;
+            p->stored[i].drive=p->live.drive>2?p->live.drive-2:0;
+        }
         Trigger *tr=&v->rhythm.step[i];
         if(t==7 && i>=14)tr->condition=PERIODIC+1;
         if(t==6 && i>5)tr->skip=side?20:38;
@@ -96,8 +100,8 @@ static void voice_line(unsigned song,unsigned t,unsigned side){
 static void compose(unsigned count){
     machine_init(&m);
     m.bpm=140;
-    m.fx=(Effects){3,3,2,3,0,0xa0,{1,1,1,2,3,4,2,5}};
-    for(unsigned t=0;t<8;++t)m.tracks[t].level=(int[]){16,12,7,10,9,7,6,6}[t];
+    m.fx=(Effects){3,3,1,1,0,0xa0,{1,1,1,2,3,4,2,5}};
+    for(unsigned t=0;t<8;++t)m.tracks[t].level=(int[]){16,10,5,8,7,6,5,5}[t];
     m.song=(Song){.mode=1,.loop=1,.length=24};
     for(unsigned s=0;s<count;++s){
         for(unsigned side=0;side<2;++side){
@@ -107,8 +111,8 @@ static void compose(unsigned count){
             a->fx=m.fx;
             a->fx.steps=(int[]){3,2,3,4,2,1,4,3}[2*s+side];
             a->fx.feedback=side?5:3;
-            a->fx.drive=2+s+side;
-            a->fx.comp=3+s;
+            a->fx.drive=1+(s==2)+side;
+            a->fx.comp=1+(s==2);
             a->fx.enabled=side?0xf8:0xa0;
         }
         // Each order is four bars. Hybrid rows exchange voices bit by bit.
@@ -217,6 +221,21 @@ static void check_card(const char *path){
     }
     free(disk);puts("SH4/5 demo FAT reload, selection, 24 solo tracks and save/reboot OK");
 }
+
+static void export_kit(void) {
+    factory_kit();
+    FILE *index=fopen("build/demos/kit-index.txt","w");
+    assert(index);
+    for (unsigned i=0;i<PCM_COUNT;++i) {
+        char path[80];
+        snprintf(path,sizeof path,"build/demos/PC%u.raw",i+1);
+        FILE *f=fopen(path,"wb");
+        assert(f && fwrite(pcm_data[i],sizeof pcm_data[i][0],pcm_length[i],f)==pcm_length[i] && !fclose(f));
+        fprintf(index,"%u.wav  %s\n",i+1,factory_sample[i]);
+    }
+    assert(!fclose(index));
+}
+
 int main(int argc,char **argv){
     if(argc==2){check_card(argv[1]);return 0;}
     compose(3);
@@ -248,4 +267,5 @@ int main(int argc,char **argv){
         check_tracks(s);
         snprintf(path,sizeof path,"build/demos/%s.raw",names[s]);listen(path);
     }
+    export_kit();
 }

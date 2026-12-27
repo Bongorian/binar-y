@@ -108,9 +108,9 @@ int test(uint8_t *image) {
     }
     edit(&m,1<<RIGHT);
     edit(&m,1<<C);
-    current(&m)->live=(Patch){TONES+7,2,15,7,7,0,0};
+    current(&m)->live=(Patch){TONES+7,2,15,7,7,0,0,0};
     edit(&m,1<<Y);
-    current(&m)->stored[0]=(Patch){ACID,1,15,14,7,0,0};
+    current(&m)->stored[0]=(Patch){ACID,1,15,14,7,0,0,0};
     m.bpm=125; // was edit(H) for tempo +5; tempo is a SHIFT macro now
     edit(&m,1u<<NEXT_TRACK);
     edit(&m,1u<<R);

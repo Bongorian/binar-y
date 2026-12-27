@@ -133,7 +133,7 @@ static void triangle_mark(int x,int y,int half,unsigned color) {
 
 static const char *const voices[]={"RASP","BEND","FOLD","RUST","SUB","SYNC","WIRE","BITE",
     "KICK","SNAR","CLAP","HAT","ACID","REES","PLUK","ZAP",
-    "PC1","PC2","PC3","PC4","PC5","PC6","PC7","PC8","VOW","BELL","RAZR","PING","WAVE"};
+    "PC1","PC2","PC3","PC4","PC5","PC6","PC7","PC8","VOW","BELL","RAZR","PING","WAVE","SUBKICK","LOGIC"};
 _Static_assert(sizeof voices/sizeof *voices==MODELS,"model labels");
 
 // DRIVE retains saturation and also shapes the indicated oscillator.
@@ -142,7 +142,7 @@ static const char *shape(unsigned tone) {
         "BEND","DRIVE","FOLD","DRIVE","DRIVE","DRIVE","RING","WIDTH",
         "HIT","DRIVE","DRIVE","DRIVE","SWEEP","BEAT","DRIVE","DRIVE"
     };
-    return tone<TONES?names[tone]:"DRIVE";
+    return tone<TONES?names[tone]:tone==DEEP?"HIT":"DRIVE";
 }
 
 void ui_splash(unsigned model) {
@@ -378,8 +378,8 @@ static void grid_view(Machine *m,int first) {
         unsigned pos=m->cursor;
         Patch p=*patch_at(pat,pos);
         unsigned lock=(pat->locks>>pos)&1;
-        unsigned id=patch_code(p)|(active<<17)|(lock<<18)|(slot<<19)|
-            (pat->live.tone<<22)|(editable<<27);
+        unsigned id=patch_code(p)|(active<<18)|(lock<<19)|(slot<<20)|
+            (pat->live.tone<<23)|(editable<<28);
         if (first || id!=header[side]) {
             box(x,77,380,52,bg);
             box(x,86,40,33,active?HOT:fg);
@@ -454,14 +454,15 @@ static void voice_view(Machine *m,int first) {
         int x=VOICE_X+VOICE_SIDE*side,active=slot==m->tracks[m->track].slot;
         unsigned locked=(pat->locks>>pos)&1,note=pat->note[pos];
         unsigned bg=side?NIGHT:BG,fg=side?WHITE:INK,dim=side?ASH:DIM;
-        unsigned id=patch_code(p)|(slot<<17)|(note<<20)|(locked<<24)|(active<<25)|
-            (((active || m->field==LEVEL)?m->field:0)<<26)|((unsigned)!!m->playing<<30);
-        static unsigned last_level[2],last_filt[2],last_ext[2];
+        unsigned id=patch_code(p)|(slot<<18)|(note<<21)|(locked<<25)|(active<<26)|
+            (((active || m->field==LEVEL)?m->field:0u)<<27)|((unsigned)!!m->playing<<31);
+        static unsigned last_level[2],last_filt[2],last_ext[2],last_panel[2];
         unsigned level=m->tracks[m->track].level;
         unsigned filt=pat->motion.filter|(mod_value(&pat->motion,0,pos)<<2)|(mod_value(&pat->motion,1,pos)<<9);
-        unsigned ext=p.decay|(p.color<<4);
+        unsigned ext=p.decay|(p.color<<4)|(p.shape<<8);
         int refilt=filt!=last_filt[side], repatch=ext!=last_ext[side];
-        if (first || last[side]!=id || level!=last_level[side] || refilt || repatch) {
+        if (first || last[side]!=id || level!=last_level[side] || refilt || repatch || last_panel[side]!=m->engine_panel) {
+            last_panel[side]=m->engine_panel;
             last_ext[side]=ext;
             last_level[side]=level;
             last_filt[side]=filt;
@@ -485,23 +486,30 @@ static void voice_view(Machine *m,int first) {
                 print(note_x,108,MONO,pitch[note],fg,bg);
                 number(right_edge,108,MONO,p.octave+2,1,fg,bg);
             } else print(x+330,108,SMALL,"REST",dim,bg);
-            if (first || refilt || repatch || ((last[side]^id)&(0x1ffffu|(15u<<20)))) {
+            if (first || refilt || repatch || ((last[side]^id)&(0x3ffffu|(15u<<21)))) {
                 box(x,VOICE_PLOT_TOP,VOICE_W,VOICE_PLOT_END-VOICE_PLOT_TOP,bg);
                 scope_at(x,side,pat,p,note,pos,p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL,151,22);
             }
             box(x,186,VOICE_W,213,bg);
             print(x+8,205,SMALL,"VOICE",dim,bg);
-            print(x+207,205,SMALL,"FILTER / MIX",dim,bg);
+            print(x+207,205,SMALL,m->engine_panel?"ENGINE":"FILTER",dim,bg);
+            if (active) {
+                const char *panel=m->engine_panel?"Q MIX":"Q ENGINE";
+                print(x+VOICE_W-8-width(SMALL,panel),205,SMALL,panel,side?AMBER:BURNT,bg);
+            }
             box(x+187,194,1,195,line);
-            const char *names[]={"OCT","GATE",shape(p.tone),"CRUSH","DECAY",p.tone==WTAB?"TABLE":p.tone==SUB?"DEPTH":"COLOR",
-                "TYPE","CUT","RES","LEVEL"};
+            const char *names[]={"OCT","GATE",shape(p.tone),"CRUSH","DECAY",p.tone==WTAB?"TABLE":p.tone==SUB?"DEPTH":p.tone==DEEP?"BODY":"COLOR",
+                "TYPE","CUT","RES","LEVEL","ATTACK","FOLD"};
             unsigned levels[]={p.octave,gate_units(p),p.drive,p.crush,p.decay,p.color,
-                pat->motion.filter,mod_value(&pat->motion,0,pos),mod_value(&pat->motion,1,pos),level};
-            unsigned maximum[]={2,8,15,max_crush(p.tone),15,p.tone==WTAB?WAVES:15,3,128,128,16};
+                pat->motion.filter,mod_value(&pat->motion,0,pos),mod_value(&pat->motion,1,pos),level,p.shape>>4,p.shape&15};
+            unsigned maximum[]={2,8,15,max_crush(p.tone),15,p.tone==WTAB?WAVES:15,3,128,128,16,15,15};
             if (p.tone==WTAB) levels[5]=(p.color&(WAVES-1))+1;
-            for (unsigned j=0;j<10;++j) {
-                int col=j>=5?x+VOICE_COL:x,y=VOICE_Y+VOICE_DY*(j%5);
-                int selected=active && m->field==j+1;
+            for (unsigned i=0;i<10;++i) {
+                unsigned field=voice_row(m->engine_panel,i/5,i%5);
+                if (field==FIELDS) continue;
+                unsigned j=field-1;
+                int col=i>=5?x+VOICE_COL:x,y=VOICE_Y+VOICE_DY*(i%5);
+                int selected=active && m->field==field;
                 unsigned base=selected?(side?DECK:PALE):bg,text=selected?(side?HOT:BURNT):fg;
                 if (selected) {
                     box(col,y,VOICE_ROW_W,35,base);
@@ -549,22 +557,21 @@ static void voice_view(Machine *m,int first) {
 }
 
 static void pcm_picker(const Machine *m,unsigned tone,unsigned lock,unsigned saved,int refresh,unsigned before) {
-    static const char *const kit[]={"KICK","SNARE","CLAP","HAT","BELL","TOM","METAL","BUZZ"};
-    static const char *const wave[]={"FORMANT","GLASS FM","XOR SAW","DROP","USER TABLE"};
+    static const char *const detail[]={"FORMANT","GLASS FM","XOR SAW","DROP","USER TABLE","SUB KICK","LOGIC FOLD"};
     for (unsigned side=0;side<2;++side) {
         int x=24+427*side,bg=side?NIGHT:BG,fg=side?WHITE:INK,dim=side?ASH:DIM;
         if (refresh) {
             box(x,74,380,345,bg);
-            print(x,102,MONO,side?"1 / PCM + WAVE":"0 / PCM + WAVE",fg,bg);
+            print(x,102,MONO,side?"1 / PCM + ENGINES":"0 / PCM + WAVE",fg,bg);
             print(x+262,102,MONO,side?(kit_error?"KIT ERROR":kit_factory?"FACTORY":"KIT.BIN"):lock?"LOCK":"MAIN",dim,bg);
         }
-        for (unsigned row=0;row<(side?6u:7u);row++) {
+        for (unsigned row=0;row<tone_rows(2,side);row++) {
             unsigned i=tone_cell(2,side,row);
             if (!refresh && i!=tone && i!=before) continue;
-            int y=115+43*row,sel=tone==i;
+            int y=115+38*row,sel=tone==i;
             int base=sel?HOT:bg,text=sel?INK:fg;
             char key[]={pad_labels(m,i>=EXTRA)[i%8],0};
-            box(x,y,380,40,base);
+            box(x,y,380,35,base);
             if (!sel) box(x,y,380,1,side?TRACK:LINE);
             print(x+10,y+27,MONO,key,sel?INK:side?AMBER:RED,base);
             if (saved==i) box(x+33,y+16,8,8,text);
@@ -574,12 +581,12 @@ static void pcm_picker(const Machine *m,unsigned tone,unsigned lock,unsigned sav
                 if ((m->cuts[slot].flags&MIC_CUT) && mic_name[slot][0])
                     print(x+147,y+27,MONO,mic_name[slot],sel?INK:dim,base);
                 else if (kit_factory && !(m->cuts[slot].flags&MIC_CUT))
-                    print(x+147,y+27,MONO,kit[slot],sel?INK:dim,base);
+                    print(x+147,y+27,MONO,factory_sample[slot],sel?INK:dim,base);
                 if (n) {
                     number(x+326,y+27,MONO,n*1000/22050,1,text,base);
                     print(x+337,y+27,MONO,"MS",text,base);
                 } else print(x+289,y+27,MONO,"EMPTY",sel?INK:dim,base);
-            } else print(x+185,y+27,MONO,wave[i-EXTRA],sel?INK:side?AMBER:RED,base);
+            } else print(x+185,y+27,MONO,detail[i-EXTRA],sel?INK:side?AMBER:RED,base);
         }
     }
 }
@@ -598,7 +605,7 @@ static void tone_picker(Machine *m,int first) {
     unsigned id=tone|(lock<<5)|(m->model<<6)|(saved<<10)|(m->column5<<15);
     if (!first && id==last) return;
     unsigned before=last&31;
-    int refresh=first || ((last^id)&~31u);
+    int refresh=first || ((last^id)&~31u) || ((before>=TONES)!=(tone>=TONES));
     last=id;
     if (m->tone_pick==2) { pcm_picker(m,tone,lock,saved,refresh,before); return; }
     for (unsigned side=0;side<2;++side) {

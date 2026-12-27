@@ -69,9 +69,13 @@ sync
 sudo cmp -n "$(stat -c %s binar-y-SD.img)" binar-y-SD.img /dev/sdX
 ```
 
-## FORMAT 16 への移行
+## 開発版の保存形式
 
-開発版の曲ファイルは FORMAT 16。FORMAT 15 のカードからは `BINAR-Y.BIN` と移行したい `SONG01.BIN`〜`SONG08.BIN` を PC にコピーしてから、各ファイルを別名に変換します。
+この開発版は FORMAT 17 の `BINAR-Y.BIN` と `SONG01.BIN`〜`SONG08.BIN`、16枠用の `PATCHES.BIN` を使います。開発版SDイメージに対応する空ファイルが入り、デモ版には新しいデモ曲が入ります。以前のカードの曲とプリセットは、元のイメージで開けるよう保管してください。マイク録音は既存の `TAKES.BIN`、演奏枠は `MIC.BIN` を使います。
+
+## 旧版 FORMAT 16 への移行
+
+FORMAT 16 を使う旧版向けの移行手順です。FORMAT 15 のカードからは `BINAR-Y.BIN` と移行したい `SONG01.BIN`〜`SONG08.BIN` を PC にコピーしてから、各ファイルを別名に変換します。
 
 ```sh
 mkdir -p converted

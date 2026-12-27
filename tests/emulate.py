@@ -70,7 +70,7 @@ def run(model, slow=False, library=False, mic=False):
         sequence=(
             'C>!e'           # Enter two notes and change the second pitch.
             'F*I/'           # VOICE, SHIFT+H, octave, SHIFT+UP.
-            'F^U!>!dR!'      # Picker, PCM/WAVE, edit and assign a table.
+            'F^U!U!dR!'      # Picker, PCM/WAVE, move the field, edit and assign a table.
             'mSCTgH!.'       # MOD, SONG, insert row, PARTS, GRID, save from HOME.
             'PV+....qFlb!'   # Output, play, volume, mute pad, live VOICE and FX.
             'l~VP'           # Pad page, back to LIVE, stop and mute.
@@ -342,7 +342,7 @@ def run(model, slow=False, library=False, mic=False):
             n=sequence.index(event)
             assert header(frames[n])==header(frames[n+1])
             assert region(frames[n],550,16,110,42)!=region(frames[n+1],550,16,110,42)
-        print(f'SH5 ARM926: origin navigation, isolated SHIFT chord, FORMAT 16 save, {dma.sent} DMA periods and mute OK')
+        print(f'SH5 ARM926: origin navigation, isolated SHIFT chord, FORMAT 17 save, {dma.sent} DMA periods and mute OK')
         return
     card.check()
     assert b'bank saved' in log

@@ -7,7 +7,7 @@ def crc(b,k):
 
 def named(data,title):
     b=bytearray(data)
-    assert len(b)==49152 and b[8::512]==bytes([16])*96
+    assert len(b)==49152 and b[8::512]==bytes([17])*96
     for n in range(96):
         pos=n*512
         if zlib.crc32(b[pos:pos+508])!=struct.unpack_from('<I',b,pos+508)[0]:
@@ -25,10 +25,10 @@ def files(demos=False):
         yield f'SONG{i+1:02}.BIN',named(blank,'')
     for i,name in enumerate(('PRESS','RIVET','BREACH','SPLIT')):
         yield f'DEMO{i+1:02}.BIN',named(Path('build/demos',name+'.BIN').read_bytes(),name)
-    p=bytearray(1024)
-    for side in (0,1):
+    p=bytearray(2048)
+    for side in range(4):
         k=512*side
-        p[k:k+8]=b'BYTONE01'
+        p[k:k+8]=b'BYTONE02'
         p[k+8]=side
         crc(p,k)
     yield 'PATCHES.BIN',p

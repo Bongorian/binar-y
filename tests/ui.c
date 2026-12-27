@@ -385,11 +385,11 @@ int main(void) {
     m.step=8;
     current(&m)->stored[8].tone=BEND;
     m.bank[0][1]=m.bank[0][0];
-    m.bank[0][1].live=(Patch){SYNC,1,8,12,4,0,0};
+    m.bank[0][1].live=(Patch){SYNC,1,8,12,4,0,0,0};
     for (int i=0;i<16;i+=3) m.bank[0][1].note[i]=0;
     m.bank[0][1].locks=0x1100;
     m.bank[0][2].live.tone=RUST;
-    current(&m)->live=(Patch){RASP,0,11,5,0,9,5};
+    current(&m)->live=(Patch){RASP,0,11,5,0,9,5,0};
     m.playing=0;
     m.tracks[0].next=0;
     ui_draw(&m,HP,8,0);
@@ -446,6 +446,14 @@ int main(void) {
     ui_draw(&v5,HP,8,0);
     check_refresh(&v5,HP,8);
     save("build/voice5.rgb565");
+    va->live=factory_preset[0].patch;
+    vb->live=factory_preset[1].patch;
+    stage_input(&v5,1ull<<Q);
+    v5.field=VATTACK;
+    va->live.shape=0x30;
+    ui_draw(&v5,HP,8,0);
+    check_refresh(&v5,HP,8);
+    save("build/voice-engine.rgb565");
     // WAVE editor fixture: a WTAB patch opens the full-screen table editor.
     Machine wv={0}; machine_init(&wv); wv.model=5; wv.column5=1;
     wv.bank[0][0].live.tone=WTAB; wv.bank[0][0].live.color=1;
@@ -589,7 +597,7 @@ int main(void) {
         m.notice=i%(SONG_EMPTY+1);
         m.changed=i%2;
         current(&m)->note[i]=i%13;
-        *patch_at(current(&m),i)=(Patch){i%TONES,i%3,i,15-i,i%8,0,0};
+        *patch_at(current(&m),i)=(Patch){i%TONES,i%3,i,15-i,i%8,0,0,0};
         ui_draw(&m,FAULT,20,i%7);
     }
     // Display-only fixtures. No playback or persistent pattern data.
@@ -779,7 +787,7 @@ int main(void) {
             m.tracks[0].slot=m.tracks[0].next=(i/2)%8;
             m.field=i%FIELDS;
             m.cursor=(15-i%16);
-            current(&m)->live=(Patch){i%8,i%3,i%16,15-i%16,i%8,0,0};
+            current(&m)->live=(Patch){i%8,i%3,i%16,15-i%16,i%8,0,0,0};
             current(&m)->note[m.cursor]=i%13;
             ui_draw(&m,HP,8,0);
             check_refresh(&m,HP,8);

@@ -60,7 +60,7 @@ def verify(root):
         assert (root/name).read_bytes()==data
     save=(root/'BINAR-Y.BIN').read_bytes()
     assert len(save)==49152 and save==bank.read_bytes()
-    assert save[8::512]==bytes([16]*96)
+    assert save[8::512]==bytes([17]*96)
     with zipfile.ZipFile(root/'SOURCES.ZIP') as z:
         assert z.testzip() is None
         assert 'u-boot-brain.tar.gz' in z.namelist()

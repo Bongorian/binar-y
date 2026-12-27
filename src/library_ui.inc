@@ -23,10 +23,11 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     box(0,70,427,354,BG);
     for (int j=0;j<LIB_TABS;j++) {
         int sel=l->page==library_tabs[j],x=LIB_X+j*LIB_TAB_DX;
+        int w=(j+1==LIB_TABS?LIB_W-j*LIB_TAB_DX:LIB_TAB_DX)-4;
         unsigned bg=sel?INK:PALE;
-        box(x,LIB_TAB_Y,LIB_TAB_DX-5,LIB_TAB_H,bg);
-        print(x+(LIB_TAB_DX-5-width(SMALL,titles[j]))/2,LIB_TAB_Y+20,SMALL,titles[j],sel?WHITE:DIM,bg);
-        if (sel) box(x,LIB_TAB_Y+LIB_TAB_H-3,LIB_TAB_DX-5,3,HOT);
+        box(x,LIB_TAB_Y,w,LIB_TAB_H,bg);
+        print(x+(w-width(SMALL,titles[j]))/2,LIB_TAB_Y+20,SMALL,titles[j],sel?WHITE:DIM,bg);
+        if (sel) box(x,LIB_TAB_Y+LIB_TAB_H-3,w,3,HOT);
     }
     if (l->page==SAMPLES_VIEW) {
         unsigned first=id&~7u;
@@ -69,7 +70,7 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
         }
         return;
     }
-    const SongFile *f=l->file+id+(demo?9:0);
+    const SongFile *f=song?l->file+id+(demo?9:0):NULL;
     if (demo) {
         const char *style[]={"FOUR FLOOR   /   ACID","5 AGAINST 16   /   METAL","HARD SYNC   /   BREAKS","HALF TIME   /   DUB"};
         for (unsigned j=0;j<4;j++) {
@@ -79,8 +80,10 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
             print(94,y+32,TEXT,l->file[9+j].ready?l->file[9+j].name:"NO FILE",INK,bg);
             print(94,y+59,MONO,style[j],sel?INK:DIM,bg);
         }
-    } else for (unsigned j=0;j<8;j++) {
-        int sel=j==id,y=LIB_LIST_Y+LIB_ROW_H*j,bg=sel?HOT:BG;
+    } else for (unsigned row=0;row<8;++row) {
+        unsigned j=(id&~7u)+row;
+        if (j>=library_count(l->page)) break;
+        int sel=j==id,y=LIB_LIST_Y+LIB_ROW_H*row,bg=sel?HOT:BG;
         const char *name=song?l->file[j].name:patch[j].name;
         int valid=song?l->file[j].ready:factory || l->patch_ready;
         box(LIB_X,y,LIB_W,LIB_ROW_H-2,bg);
@@ -89,7 +92,10 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
         int c=sel?NIGHT:DIM;
         if (valid && *name) {
             if (song) number(384,y+26,MONO,l->file[j].bpm,3,c,bg);
-            else print(337,y+26,MONO,voices[patch[j].patch.tone],c,bg);
+            else {
+                const char *model=voices[patch[j].patch.tone];
+                print(LIB_X+LIB_W-10-width(MONO,model),y+26,MONO,model,c,bg);
+            }
         }
     }
     box(425,70,1,354,TRACK);
@@ -134,9 +140,16 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
     } else {
         Patch p=*name?patch[id].patch:*patch_at(current(m),m->cursor);
         night_text(454,115,TEXT,voices[p.tone],WHITE);
-        night_text(624,114,MONO,*name?"PRESET":"CURRENT TONE",ASH);
-        static const Pattern plain; // Presets preview dry: no pattern filter.
-        scope_at(452,1,&plain,p,1,0,p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL,183,37);
+        night_text(624,114,MONO,*name?name:"CURRENT TONE",ASH);
+        const Preset *preview=*name?&patch[id]:NULL;
+        Pattern scope={0};
+        if (preview) {
+            scope.motion.filter=preview->filter;
+            scope.motion.mod[CUTOFF][0]=preview->cutoff;
+            scope.motion.mod[RESONANCE][0]=preview->resonance;
+        }
+        const int8_t *wave=preview?preset_wave(preview,factory):p.tone==WTAB?m->waves[p.color&(WAVES-1)]:NULL;
+        scope_at(452,1,&scope,p,1,0,wave,183,37);
         const char *field[]={"OCT","DRIVE","CRUSH","GATE"};
         unsigned value[]={p.octave+2,p.drive,p.crush,gate_units(p)};
         for (int j=0;j<4;j++) {
@@ -149,7 +162,8 @@ static void library_view(Machine *m,enum output out,unsigned vol,unsigned fault)
         night_text(454,399,MONO,current(m)->locks&(1u<<m->cursor)?"TARGET   STEP LOCK":"TARGET   MAIN",WHITE);
     }
     box(24,424,806,1,TRACK);
-    const char *msg[]={"","SAVED","EMPTY","SD ERROR","NO FILE","LOCKED","NO SAMPLE"};
+    const char *msg[]={[LIB_OK]="",[LIB_SAVED]="SAVED",[LIB_EMPTY]="EMPTY",[LIB_ERROR]="SD ERROR",
+        [LIB_NOSD]="NO FILE",[LIB_LOCKED]="LOCKED",[LIB_PCM]="NO SAMPLE",[LIB_WAVE_FULL]="WAVE SLOTS FULL"};
     if (l->action) return;
     if (l->message) night_text(454,417,SMALL,msg[l->message],HOT);
     if (l->page==FILES_VIEW && !l->mode && l->message!=LIB_LOCKED)

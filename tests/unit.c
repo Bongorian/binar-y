@@ -185,7 +185,7 @@ static void test_synth(void) {
     for (int drive=0;drive<16;++drive)
     for (int crush=0;crush<=(int)max_crush(tone);++crush)
     for (int note=1;note<=12;++note) {
-        Patch p={tone,octave,drive,crush,0,0,0};
+        Patch p={tone,octave,drive,crush,0,0,0,0};
         int lo=0,hi=0;
         Voice v;
         voice_reset(&v);
@@ -288,7 +288,7 @@ static void test_decay_color(void) {
     // the attack (first samples) stays comparable.
     for (int pass=0;pass<2;++pass) {
         Voice v; voice_reset(&v);
-        Patch p={RASP,1,6,0,0,pass?15:0,0};
+        Patch p={RASP,1,6,0,0,pass?15:0,0,0};
         long head=0,tail=0;
         for (unsigned tick=0;tick<600000;tick+=240) {
             int s=synth(&v,&p,5,tick);
@@ -303,7 +303,7 @@ static void test_decay_color(void) {
     long a=0,b=0;
     for (int pass=0;pass<2;++pass) {
         Voice v; voice_reset(&v);
-        Patch p={ACID,1,8,0,0,0,pass?15:0};
+        Patch p={ACID,1,8,0,0,0,pass?15:0,0};
         long sum=0;
         for (unsigned tick=0;tick<120000;tick+=240) {
             int s=synth(&v,&p,5,tick);
@@ -344,7 +344,7 @@ static void test_wave_model(void) {
     // A square table renders a square: both polarities appear with
     // comparable energy over a few cycles (attack ramp excluded).
     Voice v; voice_reset(&v);
-    Patch p={WTAB,2,0,0,0,0,2}; // color 2 = square wave
+    Patch p={WTAB,2,0,0,0,0,2,0}; // color 2 = square wave
     v.wave=m.waves[p.color];
     long pos=0,neg=0;
     for (unsigned tick=0;tick<300000;tick+=240) {
@@ -356,7 +356,7 @@ static void test_wave_model(void) {
     // A silent table renders silence (drive 0, no saturation lift).
     static const int8_t zero[WAVE_POINTS]={0};
     voice_reset(&v); v.wave=zero;
-    Patch q={WTAB,1,0,0,0,0,0};
+    Patch q={WTAB,1,0,0,0,0,0,0};
     long sum=0;
     for (unsigned tick=0;tick<60000;tick+=240) sum+=synth(&v,&q,5,tick);
     assert(sum==0);
@@ -386,7 +386,7 @@ static void test_drive(void) {
         int differ=0;
         Voice v; voice_reset(&v);
         Voice w; voice_reset(&w);
-        Patch p={tone,1,0,0,0,0,0},q={tone,1,15,0,0,0,0};
+        Patch p={tone,1,0,0,0,0,0,0},q={tone,1,15,0,0,0,0,0};
         for (unsigned t=0;t<600000 && !differ;t+=300)
             differ=synth(&v,&p,5,t)!=synth(&w,&q,5,t);
         assert(differ);
@@ -688,7 +688,7 @@ static void test_midi_out(void) {
         Pattern *p=current(&m);
         p->note[0]=12;
         p->locks=1;
-        p->stored[0]=(Patch){RASP,2,0,0,1,0,0};
+        p->stored[0]=(Patch){RASP,2,0,0,1,0,0,0};
         m.tracks[0].level=9;
         edit(&m,1u<<LISTEN);
         assert(!m.playing && !m.audition_note && pop(&m)==0x60479f09u);
@@ -1093,7 +1093,7 @@ static void test_binary(void) {
         for (unsigned gate=1;gate<=8;++gate) {
             Voice v;
             voice_reset(&v);
-            Patch p={tone,2,15,15,gate%8,0,0};
+            Patch p={tone,2,15,15,gate%8,0,0,0};
             for (unsigned tick=0;tick<600000;tick+=120) {
                 int sample=synth(&v,&p,12,tick);
                 if (tick>=gate*75000) assert(!sample);
@@ -1353,6 +1353,13 @@ static void test_stage(void) {
             assert(!stage_input(&m,1ull<<ERASE) && m.tone_pick==2);
             pcm_length[i]=0;
         }
+        assert(!stage_input(&m,code[DEEP%16]) && !m.tone_pick);
+        Patch deep=*patch_at(current(&m),0);
+        assert(deep.tone==DEEP && deep.octave==1);
+        assert(!stage_input(&m,1ull<<ERASE) && m.tone_pick==2);
+        assert(!stage_input(&m,code[GRIT%16]) && !m.tone_pick);
+        assert(patch_at(current(&m),0)->tone==GRIT && !m.muted);
+        assert(!stage_input(&m,1ull<<ERASE) && m.tone_pick==2);
         assert(!stage_input(&m,1ull<<BACK) && !m.tone_pick);
         m=live;
         for (unsigned song=0;song<2;++song) {
@@ -1428,7 +1435,7 @@ static void test_pcm(void) {
     machine_init(&m);
     Voice v;
     voice_reset(&v);
-    Patch p={TONES,0,0,0,0,0,0};
+    Patch p={TONES,0,0,0,0,0,0,0};
     assert(!synth(&v,&p,1,0));
     pcm_length[0]=PCM_POINTS;
     // Signed data probes, including interpolation across full scale.
@@ -1481,7 +1488,7 @@ static void test_fx(void) {
     memset(pcm_data[0],0,sizeof pcm_data[0]);
     pcm_data[0][0]=16384;
     current(&m)->note[0]=1;
-    current(&m)->live=(Patch){TONES,1,0,0,0,0,0};
+    current(&m)->live=(Patch){TONES,1,0,0,0,0,0,0};
     m.fx.enabled=1;
     m.fx.send[0]=8;
     uint32_t buf[128];
@@ -1680,7 +1687,7 @@ static void test_links(void) {
     machine_init(&m);
     m.routing.route[0]=LAYER;
     Pattern *p=current(&m);
-    p->live=(Patch){SUB,1,3,0,1,0,0};
+    p->live=(Patch){SUB,1,3,0,1,0,0,0};
     p->note[0]=1;
     p->note[2]=12;
     p->motion.lane[0][0]=40;
@@ -1711,7 +1718,7 @@ static void test_links(void) {
     edit(&m,1u<<V);
     // A tied PCM advances through a rest. Slide changes speed, not position.
     pcm_length[0]=PCM_POINTS;
-    p->live=(Patch){TONES,1,0,0,1,0,0};
+    p->live=(Patch){TONES,1,0,0,1,0,0,0};
     edit(&m,1u<<V);
     while (m.step==0) frame(&m);
     unsigned pos=m.voice[0].pos;
@@ -1750,7 +1757,7 @@ static void test_modulation(void) {
     m.fx=(Effects){2,7,5,4,0,255,{8,8,8,8,8,8,8,8}};
     for (unsigned t=0;t<TRACKS;++t) {
         Pattern *p=&m.bank[t][0];
-        p->live=(Patch){2*t,1,15,3,0,0,0};
+        p->live=(Patch){2*t,1,15,3,0,0,0,0};
         p->motion=(Motion){.filter=1+t%3,.wave=t%4,.rate=t%7,.heat=15,.swing=16,.glide=7};
         for (unsigned j=0;j<16;++j) {
             p->note[j]=1+(j%12);
@@ -2293,9 +2300,20 @@ int main(int argc,char **argv) {
     Machine touch={.model=5,.column5=1};
     machine_init(&touch);
     touch.tone_pick=2;
-    assert(stage_touch(&touch,470,350,1)==2 && touch.tone_choice==PING);
-    assert(stage_touch(&touch,100,395,1)==2 && touch.tone_choice==WTAB);
+    assert(stage_touch(&touch,470,320,1)==2 && touch.tone_choice==PING);
+    assert(stage_touch(&touch,100,355,1)==2 && touch.tone_choice==WTAB);
+    assert(stage_touch(&touch,550,355,1)==2 && touch.tone_choice==DEEP);
+    assert(stage_touch(&touch,550,395,1)==2 && touch.tone_choice==GRIT);
     touch.tone_pick=0;
+    touch.sound_page=1;
+    assert(!stage_input(&touch,1ull<<Q) && touch.engine_panel && touch.field==VCOLOR);
+    assert(!stage_input(&touch,1ull<<SPACE_OR_DOWN) && touch.field==VATTACK);
+    edit(&touch,stage_input(&touch,1ull<<RIGHT));
+    assert(current(&touch)->live.shape==0x10);
+    assert(stage_touch(&touch,390,VOICE_Y+2*VOICE_DY+23,1));
+    assert(touch.field==VFOLD && current(&touch)->live.shape==0x1f);
+    assert(!stage_input(&touch,1ull<<Q) && !touch.engine_panel);
+    touch.sound_page=0;
     touch.playing=touch.song.mode=touch.song.length=touch.song.loop=1; touch.song.row[0].bars=4;
     assert(stage_touch(&touch,60,300,1) && touch.muted==255);
     assert(!stage_touch(&touch,420,319,0));
